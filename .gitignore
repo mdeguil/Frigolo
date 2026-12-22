@@ -1,0 +1,25 @@
+# Dépendances
+node_modules
+
+# Secrets et configuration locale
+.env
+.env.local
+.env.*.local
+.claude/settings.local.json
+
+# Sorties de build et de tests
+dist
+playwright-report
+test-results
+*.tsbuildinfo
+
+# Supabase (état local de la CLI)
+supabase/.branches
+supabase/.temp
+
+# Système et éditeurs
+.DS_Store
+Thumbs.db
+.idea
+.vscode
+*.log
