@@ -1,0 +1,315 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!supabase/config.jsonc"]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
+              "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+            },
+            "patterns": [
+              {
+                "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                "message": "À importer seulement dans src/data."
+              },
+              {
+                "group": ["@/features/*/**", "../**/features/*/**"],
+                "message": "Une feature s'importe seulement par son index.ts : @/features/<nom>."
+              },
+              {
+                "group": ["./../**"],
+                "message": "Écrire ../ : la forme ./../ échappe aux règles de dépendance."
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/features/*"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
+                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                },
+                "patterns": [
+                  {
+                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "message": "À importer seulement dans src/data."
+                  },
+                  {
+                    "group": ["@/features/*/**", "../**/features/*/**"],
+                    "message": "Une feature s'importe seulement par son index.ts : @/features/<nom>."
+                  },
+                  {
+                    "group": ["@/app", "@/app/**", "../**/app", "../**/app/**"],
+                    "message": "Une feature n'importe pas app : la dépendance va dans l'autre sens."
+                  },
+                  {
+                    "group": ["./*/**"],
+                    "message": "Une feature s'importe seulement par son index.ts : @/features/<nom>."
+                  },
+                  {
+                    "group": ["./../**"],
+                    "message": "Écrire ../ : la forme ./../ échappe aux règles de dépendance."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/features/*/*"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
+                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                },
+                "patterns": [
+                  {
+                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "message": "À importer seulement dans src/data."
+                  },
+                  {
+                    "group": ["@/features/*/**", "../**/features/*/**"],
+                    "message": "Une feature s'importe seulement par son index.ts : @/features/<nom>."
+                  },
+                  {
+                    "group": ["@/app", "@/app/**", "../**/app", "../**/app/**"],
+                    "message": "Une feature n'importe pas app : la dépendance va dans l'autre sens."
+                  },
+                  {
+                    "group": ["../**"],
+                    "message": "Une autre feature s'importe par @/features/<nom>."
+                  },
+                  {
+                    "group": ["./../**"],
+                    "message": "Écrire ../ : la forme ./../ échappe aux règles de dépendance."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/features/*/*/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
+                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                },
+                "patterns": [
+                  {
+                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "message": "À importer seulement dans src/data."
+                  },
+                  {
+                    "group": ["@/features/*/**", "../**/features/*/**"],
+                    "message": "Une feature s'importe seulement par son index.ts : @/features/<nom>."
+                  },
+                  {
+                    "group": ["@/app", "@/app/**", "../**/app", "../**/app/**"],
+                    "message": "Une feature n'importe pas app : la dépendance va dans l'autre sens."
+                  },
+                  {
+                    "group": ["../../**"],
+                    "message": "Une autre feature s'importe par @/features/<nom>."
+                  },
+                  {
+                    "group": ["./../**"],
+                    "message": "Écrire ../ : la forme ./../ échappe aux règles de dépendance."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/data/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@/app",
+                      "@/app/**",
+                      "../**/app",
+                      "../**/app/**",
+                      "@/features",
+                      "@/features/**",
+                      "../**/features",
+                      "../**/features/**",
+                      "@/ui",
+                      "@/ui/**",
+                      "../**/ui",
+                      "../**/ui/**"
+                    ],
+                    "message": "data n'importe que lib."
+                  },
+                  {
+                    "group": ["./../**"],
+                    "message": "Écrire ../ : la forme ./../ échappe aux règles de dépendance."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/ui/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
+                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                },
+                "patterns": [
+                  {
+                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "message": "À importer seulement dans src/data."
+                  },
+                  {
+                    "group": [
+                      "@/app",
+                      "@/app/**",
+                      "../**/app",
+                      "../**/app/**",
+                      "@/features",
+                      "@/features/**",
+                      "../**/features",
+                      "../**/features/**",
+                      "@/data",
+                      "@/data/**",
+                      "../**/data",
+                      "../**/data/**"
+                    ],
+                    "message": "ui n'importe que lib : ses composants sont sans métier."
+                  },
+                  {
+                    "group": ["./../**"],
+                    "message": "Écrire ../ : la forme ./../ échappe aux règles de dépendance."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/lib/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
+                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                },
+                "patterns": [
+                  {
+                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "message": "À importer seulement dans src/data."
+                  },
+                  {
+                    "group": [
+                      "@/app",
+                      "@/app/**",
+                      "../**/app",
+                      "../**/app/**",
+                      "@/features",
+                      "@/features/**",
+                      "../**/features",
+                      "../**/features/**",
+                      "@/data",
+                      "@/data/**",
+                      "../**/data",
+                      "../**/data/**",
+                      "@/ui",
+                      "@/ui/**",
+                      "../**/ui",
+                      "../**/ui/**"
+                    ],
+                    "message": "lib ne contient que des fonctions pures, sans import des autres dossiers."
+                  },
+                  {
+                    "group": ["./../**"],
+                    "message": "Écrire ../ : la forme ./../ échappe aux règles de dépendance."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
