@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/*
+ * Couleurs, rôles des polices et rayons provisoires : à remplacer par ceux de la charte.
+ * Les écrans n'utilisent que ces jetons, jamais de valeur en dur.
+ */
+@theme {
+  --font-display: "Boogaloo", system-ui, sans-serif;
+  --font-sans: "Capriola", system-ui, sans-serif;
+  --font-mono: "Sometype Mono", ui-monospace, monospace;
+
+  --color-background: #f7f9fa;
+  --color-surface: #ffffff;
+  --color-ink: #17262d;
+  --color-ink-muted: #4d626c;
+  --color-primary: #1f5f7a;
+  --color-on-primary: #ffffff;
+  --color-danger: #a4262c;
+
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
+
+  /* Zone tactile minimale : 48 px. */
+  --spacing-touch: 3rem;
+}
+
+@layer base {
+  body {
+    @apply bg-background font-sans text-ink;
+  }
+}
