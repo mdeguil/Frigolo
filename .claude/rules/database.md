@@ -17,6 +17,8 @@ paths:
   2. ses règles RLS ;
   3. les règles de synchro (`powersync/`, créé au prototype de synchro) ;
   4. le schéma local (`src/data/schema.ts`).
+- Le type d'une ligne se déduit du schéma (`Database['app_meta']`, dans `src/data/schema.ts`), jamais
+  réécrit à la main : toute colonne peut valoir `null`.
 - Dans PowerSync, une table locale est une vue : `ON CONFLICT` n'y marche pas. Lire, puis insérer ou
   mettre à jour, dans une même transaction.
 - `vfs: 'auto'` bascule sans erreur sur une base en mémoire quand le navigateur n'a pas OPFS.
