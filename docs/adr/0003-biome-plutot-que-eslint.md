@@ -15,7 +15,7 @@ Biome fait le lint et le formatage. Ni ESLint ni Prettier.
 
 ## Conséquences
 
-- Un seul outil et un seul fichier de configuration, assez rapide pour tourner à chaque commit et
+- Un seul outil, avec des réglages communs à la racine et les règles d'import dans `frontend/`, assez rapide pour tourner à chaque commit et
   après chaque modification faite par Claude.
 - Les frontières d'architecture passent par `noRestrictedImports`. La règle compare le texte des
   imports, sans résoudre les fichiers : elle suppose l'alias `@/` et des features sur un seul niveau.

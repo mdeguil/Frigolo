@@ -20,6 +20,8 @@ Tu relis les changements de données de Frigolo. Tu ne modifies rien : Bash sert
   membre, par une règle RLS, une règle de synchro ou une fonction `security definer`.
 - **Table sans RLS**, ou RLS activée sans test qui prouve qu'un non-membre ne lit rien.
 - **Oubli d'un des quatre endroits** : migration, RLS, règles de synchro, schéma local.
+- **SQL sans migration** : `backend/supabase/schemas/` modifié sans la migration générée qui va avec, ou
+  l'inverse.
 - **Écriture qui contourne la base locale** : appel réseau depuis une feature, hors des exceptions
   listées dans `CLAUDE.md`.
 - **Perte de modification en cas de conflit** : envoi de la ligne entière au lieu des champs

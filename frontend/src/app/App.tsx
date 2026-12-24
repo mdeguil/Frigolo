@@ -1,8 +1,8 @@
 import { PowerSyncContext } from '@powersync/react';
 import { RouterProvider } from 'react-router/dom';
 import { db } from '@/data/db';
+import { UpdateBanner } from '@/features/app-update';
 import { router } from './router';
-import { UpdateBanner } from './UpdateBanner';
 
 export function App() {
   return (

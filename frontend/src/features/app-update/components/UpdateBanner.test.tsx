@@ -1,12 +1,10 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { UpdateBanner } from './UpdateBanner';
 
 vi.mock('virtual:pwa-register/react', () => ({ useRegisterSW: vi.fn() }));
-
-afterEach(cleanup);
 
 function mockRegistration({ needRefresh }: { needRefresh: boolean }) {
   const updateServiceWorker = vi.fn();

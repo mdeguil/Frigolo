@@ -13,10 +13,6 @@ playwright-report
 test-results
 *.tsbuildinfo
 
-# Supabase (état local de la CLI)
-supabase/.branches
-supabase/.temp
-
 # Système et éditeurs
 .DS_Store
 Thumbs.db
