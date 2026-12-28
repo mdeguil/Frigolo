@@ -57,9 +57,9 @@ un composant d'affichage.
 
 ## Règles hors ligne (non négociables)
 - Un écran lit et écrit uniquement dans la base locale. Jamais d'appel réseau direct depuis une feature.
-- Exceptions, dans `src/data` : connexion, déconnexion, suppression du compte, création et acceptation d'une invitation. L'interface dit clairement qu'il faut du réseau.
+- Exceptions, dans `src/data` : connexion, déconnexion, suppression du compte, création et acceptation d'une invitation. L'interface dit clairement qu'il faut du réseau. La session se vérifie aussi au démarrage et au retour du réseau, sans jamais retarder l'affichage d'un compte connu.
 - Identifiants : UUID générés sur l'appareil.
-- Suppression douce (`deleted_at`), jamais de suppression physique depuis l'app.
+- Suppression douce (`deleted_at`), jamais de suppression physique depuis l'app, sauf la suppression du compte, qui efface réellement ses données.
 - Une modification n'envoie que les champs changés, pour que deux personnes puissent modifier le même article.
 - Toute donnée affichée peut ne pas être encore synchronisée : l'interface le montre.
 
@@ -75,7 +75,7 @@ Code, noms de fichiers et identifiants en anglais. Interface, commits, PR et doc
   `claude`, `repo`.
 - `main` ne reçoit que des PR, fusionnées en squash : le titre de la PR devient le commit.
 - Description de PR : `.github/pull_request_template.md`.
-- Changement de schéma, de règle d'accès ou d'écriture : appeler l'agent `revue-synchro`.
+- Changement de schéma, de règle d'accès, de route du serveur ou d'écriture : appeler l'agent `revue-synchro`.
 
 ## Terminé, c'est
 
