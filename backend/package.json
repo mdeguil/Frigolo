@@ -1,0 +1,15 @@
+{
+  "name": "@frigolo/backend",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "db:migration": "supabase db schema declarative sync --apply",
+    "db:test": "supabase test db"
+  },
+  "devDependencies": {
+    "supabase": "^3.7.0"
+  }
+}

@@ -6,6 +6,13 @@ pas d'App Store ni de Play Store.
 Le dépôt contient pour l'instant le socle technique : une page d'accueil provisoire, la base locale
 et la PWA. Les couleurs et l'icône sont provisoires.
 
+## Organisation
+
+- `frontend/` : l'app React, rangée par feature
+- `backend/` : la base PostgreSQL et ses règles d'accès, avec Supabase
+
+Toutes les commandes se lancent à la racine.
+
 ## Prérequis
 
 - Node 24 à partir de 24.15 (version de `.nvmrc`), 26 ou plus, ou 22 à partir de 22.22.2
@@ -34,6 +41,7 @@ navigateur.
 | `npm run e2e` | Parcours Playwright, sur Chromium et WebKit |
 | `npm run db:start` / `npm run db:stop` | Démarre ou arrête PostgreSQL dans Docker |
 | `npm run db:test` | Teste la base (pgTAP) |
+| `npm run db:migration -- --name <nom>` | Génère la migration depuis `backend/supabase/schemas/` et l'applique en local |
 | `npm run db:reset` | Recrée la base locale et efface ses données |
 
 Une fois la base démarrée, Studio est sur `http://localhost:54323`.

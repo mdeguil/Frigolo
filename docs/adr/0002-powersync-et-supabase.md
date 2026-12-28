@@ -26,5 +26,5 @@ perd pas de modification.
 - `vfs: 'auto'` stocke dans OPFS. S'il manque, comme avec WebKit en navigation privée, la base est
   en mémoire et rien n'est conservé : l'app doit le dire.
 - Plan B : Dexie Cloud, si PowerSync se révèle trop lourd ou instable sur iPhone. `@powersync/web`
-  n'étant importé que dans `src/data`, l'essentiel du changement y serait limité, avec les lectures
+  n'étant importé que dans `frontend/src/data`, l'essentiel du changement y serait limité, avec les lectures
   des features.

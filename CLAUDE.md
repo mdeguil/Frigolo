@@ -14,27 +14,40 @@ par IA, puis stock simplifié. État actuel : socle technique, sans fonctionnali
 | `npm run e2e` | Parcours Playwright sur le build de production |
 | `npm run db:start` / `db:stop` | PostgreSQL local (Docker), Studio sur `http://localhost:54323` |
 | `npm run db:test` | Tests pgTAP, base locale démarrée |
+| `npm run db:migration -- --name <nom>` | Génère la migration depuis `backend/supabase/schemas/` et l'applique |
 | `npm run db:reset` | Recrée la base locale : efface ses données |
 
 ## Architecture
 
-- `src/app` : point d'entrée, routes, providers, PWA
-- `src/features/<nom>` : une fonctionnalité, avec `components/`, `queries.ts` (lectures),
+Deux espaces de travail npm, chacun avec son `package.json`. Les commandes se lancent à la racine.
+
+`frontend/`, l'app React :
+
+- `src/app` : point d'entrée, routes, providers
+- `src/features/<nom>` : une fonctionnalité, avec `components/`, `hooks/`, `queries.ts` (lectures),
   `mutations.ts` (écritures) et `index.ts` (seule porte d'entrée)
 - `src/data` : base locale et schéma
 - `src/ui` : composants visuels sans métier
 - `src/lib` : fonctions pures
-- `supabase` : configuration, migrations, tests de la base
 - `e2e` : parcours Playwright
 
-Un dossier n'est créé que s'il contient un vrai fichier. Détails : `docs/architecture.md`.
-Décisions : `docs/adr/`.
+`backend/`, la base serveur Supabase. Il n'y a pas de serveur Node :
 
-Dépendances, vérifiées par Biome (`noRestrictedImports` dans `biome.json`) :
+- `supabase/schemas/<nom>` : tables, RLS et fonctions SQL d'une feature
+- `supabase/tests/<nom>` : ses tests pgTAP ; à la racine de `tests/`, ceux qui valent pour toutes
+- `supabase/migrations` : généré depuis `schemas/` par `npm run db:migration -- --name <nom>`
+
+Une feature porte le même nom des deux côtés. Un dossier n'est créé que s'il contient un vrai fichier.
+Détails : `docs/architecture.md`. Décisions : `docs/adr/`.
+
+Dépendances du front, vérifiées par Biome (`noRestrictedImports` dans `frontend/biome.json`) :
 
 - `app` importe `features`, qui importent `data`, `ui` et `lib`. Jamais dans l'autre sens.
 - Une feature s'importe seulement par `@/features/<nom>`. À l'intérieur, imports relatifs.
 - `@powersync/web` et `@supabase/supabase-js` ne s'importent que dans `src/data`.
+
+React : un composant par fichier, du même nom ; le chargement de données vit dans un hook, jamais dans
+un composant d'affichage.
 
 ## Règles hors ligne (non négociables)
 - Un écran lit et écrit uniquement dans la base locale. Jamais d'appel réseau direct depuis une feature.
@@ -60,7 +73,7 @@ Code, noms de fichiers et identifiants en anglais. Interface, commits, PR et doc
 
 ## Terminé, c'est
 
-- `npm run check` et `npm run e2e` passent, et `npm run db:test` si `supabase/` a changé.
+- `npm run check` et `npm run e2e` passent, et `npm run db:test` si `backend/` a changé.
 - Le changement marche hors ligne, ou n'a pas d'effet sur le hors ligne.
 - Un comportement nouveau a son test.
 - La documentation touchée par le changement est à jour.
