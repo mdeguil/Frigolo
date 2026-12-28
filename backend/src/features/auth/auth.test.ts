@@ -1,0 +1,219 @@
+import { betterAuth } from 'better-auth';
+import { testUtils } from 'better-auth/plugins';
+import { count, eq } from 'drizzle-orm';
+import { afterAll, beforeEach, describe, expect, test } from 'vitest';
+import { testDatabaseUrl } from '../../../test/global-setup.ts';
+import { createDatabase } from '../../db/client.ts';
+import { authOptions } from './index.ts';
+import { account, session, user as userTable } from './schema.ts';
+
+const appUrl = 'http://localhost:5173';
+const database = createDatabase(testDatabaseUrl);
+const { db } = database;
+
+/** Les réglages du serveur, plus le plugin qui crée des sessions sans passer par Google. */
+function createTestAuth(url: string) {
+  const config = {
+    appUrl: url,
+    authSecret: 'un-secret-de-test-de-32-caracteres',
+    googleClientId: 'identifiant',
+    googleClientSecret: 'secret',
+  };
+  return betterAuth({
+    ...authOptions(config, db),
+    plugins: [testUtils()],
+    // Les refus attendus ne doivent pas remplir la sortie des tests.
+    logger: { disabled: true },
+  });
+}
+
+const auth = createTestAuth(appUrl);
+const { test: helpers, internalAdapter } = await auth.$context;
+
+let user: { id: string; email: string };
+let headers: Headers;
+
+beforeEach(async () => {
+  user = await helpers.saveUser(helpers.createUser({ name: 'Ana' }));
+  await internalAdapter.createAccount({
+    userId: user.id,
+    providerId: 'google',
+    accountId: user.id,
+  });
+  headers = await helpers.getAuthHeaders({ userId: user.id });
+});
+
+afterAll(async () => {
+  await database.close();
+});
+
+function get(path: string, sent: Headers = new Headers()) {
+  return auth.handler(new Request(`${appUrl}/api/auth${path}`, { headers: sent }));
+}
+
+function post(path: string, body: object, sent: Headers = new Headers(), origin = appUrl) {
+  const all = new Headers(sent);
+  all.set('origin', origin);
+  all.set('content-type', 'application/json');
+  const request = new Request(`${appUrl}/api/auth${path}`, {
+    method: 'POST',
+    headers: all,
+    body: JSON.stringify(body),
+  });
+  return auth.handler(request);
+}
+
+type SessionBody = {
+  user: { id: string; name: string; email: string };
+  session: { expiresAt: string };
+} | null;
+
+async function getSession(sent: Headers) {
+  const response = await get('/get-session', sent);
+  expect(response.status).toBe(200);
+  return (await response.json()) as SessionBody;
+}
+
+function signOut(sent: Headers, origin?: string) {
+  return post('/sign-out', {}, sent, origin);
+}
+
+function deleteUser(sent: Headers) {
+  return post('/delete-user', {}, sent);
+}
+
+function daysFromNow(days: number) {
+  return new Date(Date.now() + days * 86_400_000);
+}
+
+async function countRows(userId: string) {
+  const [users] = await db.select({ n: count() }).from(userTable).where(eq(userTable.id, userId));
+  const [sessions] = await db
+    .select({ n: count() })
+    .from(session)
+    .where(eq(session.userId, userId));
+  const [accounts] = await db
+    .select({ n: count() })
+    .from(account)
+    .where(eq(account.userId, userId));
+  return { users: users?.n, sessions: sessions?.n, accounts: accounts?.n };
+}
+
+async function cookieFor(url: string) {
+  const instance = createTestAuth(url);
+  const context = await instance.$context;
+  const [cookie] = await context.test.getCookies({
+    userId: user.id,
+    domain: new URL(url).hostname,
+  });
+  return cookie;
+}
+
+/** Lance la connexion avec Google : l'adresse où aller, et les cookies à renvoyer au retour. */
+async function signInWithGoogle() {
+  const response = await post('/sign-in/social', {
+    provider: 'google',
+    errorCallbackURL: '/login',
+  });
+  expect(response.status).toBe(200);
+  const { url } = (await response.json()) as { url: string };
+  const cookie = response.headers
+    .getSetCookie()
+    .map((value) => value.split(';')[0])
+    .join('; ');
+  return { googleUrl: new URL(url), headers: new Headers({ cookie }) };
+}
+
+describe('session', () => {
+  test('rend le compte connecté', async () => {
+    const body = await getSession(headers);
+    expect(body?.user).toMatchObject({ id: user.id, name: 'Ana', email: user.email });
+  });
+
+  test('rend null sans session', async () => {
+    expect(await getSession(new Headers())).toBeNull();
+  });
+
+  test('garde la session 90 jours', async () => {
+    const body = await getSession(headers);
+    const days = (Date.parse(body?.session.expiresAt ?? '') - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(89.9);
+    expect(days).toBeLessThanOrEqual(90);
+  });
+
+  test('prolonge une session utilisée après plus d’un jour', async () => {
+    await db
+      .update(session)
+      .set({ expiresAt: daysFromNow(80) })
+      .where(eq(session.userId, user.id));
+
+    await getSession(headers);
+
+    const [row] = await db.select().from(session).where(eq(session.userId, user.id));
+    expect(row?.expiresAt.getTime()).toBeGreaterThan(daysFromNow(89.9).getTime());
+  });
+
+  test('protège le cookie, et le réserve à HTTPS quand l’adresse est en HTTPS', async () => {
+    expect(await cookieFor('http://localhost:5173')).toMatchObject({
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: false,
+    });
+    expect(await cookieFor('https://frigolo.example')).toMatchObject({
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: true,
+    });
+  });
+});
+
+describe('connexion avec Google', () => {
+  test('envoie vers Google avec la bonne adresse de retour', async () => {
+    const { googleUrl } = await signInWithGoogle();
+    expect(googleUrl.origin).toBe('https://accounts.google.com');
+    expect(googleUrl.searchParams.get('redirect_uri')).toBe(`${appUrl}/api/auth/callback/google`);
+  });
+
+  test('une connexion annulée revient sur la page de connexion', async () => {
+    const signIn = await signInWithGoogle();
+    const state = signIn.googleUrl.searchParams.get('state') ?? '';
+    const query = new URLSearchParams({ error: 'access_denied', state });
+
+    const cancelled = await get(`/callback/google?${query}`, signIn.headers);
+
+    expect(cancelled.status).toBe(302);
+    expect(cancelled.headers.get('location')).toBe('/login?error=access_denied');
+  });
+
+  test('un retour de Google inconnu revient sur la page de connexion', async () => {
+    const unknownState = await get('/callback/google?code=code&state=inconnu');
+    expect(unknownState.status).toBe(302);
+    expect(unknownState.headers.get('location')).toBe(`${appUrl}/login?error=state_mismatch`);
+  });
+});
+
+describe('compte', () => {
+  test("refuse une demande venue d'un autre site", async () => {
+    expect((await signOut(headers, 'https://evil.example')).status).toBe(403);
+    expect((await countRows(user.id)).sessions).toBe(1);
+  });
+
+  test('supprime le compte et tout ce qui en dépend', async () => {
+    expect(await countRows(user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
+    expect((await deleteUser(headers)).status).toBe(200);
+    expect(await countRows(user.id)).toEqual({ users: 0, sessions: 0, accounts: 0 });
+  });
+
+  test('demande une connexion récente pour supprimer le compte', async () => {
+    await db
+      .update(session)
+      .set({ createdAt: daysFromNow(-2) })
+      .where(eq(session.userId, user.id));
+
+    const response = await deleteUser(headers);
+
+    const { code } = (await response.json()) as { code: string };
+    expect([response.status, code]).toEqual([400, 'SESSION_EXPIRED']);
+    expect((await countRows(user.id)).users).toBe(1);
+  });
+});
