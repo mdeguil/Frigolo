@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { betterAuth } from 'better-auth';
 import { testUtils } from 'better-auth/plugins';
 import { count, eq, sql } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../../test/global-setup.ts';
 import { createDatabase } from '../../db/client.ts';
 import { authOptions } from './index.ts';
@@ -30,17 +31,26 @@ function createTestAuth(url: string) {
 const auth = createTestAuth(appUrl);
 const { test: helpers, internalAdapter } = await auth.$context;
 
-let user: { id: string; email: string };
-let headers: Headers;
-
-beforeEach(async () => {
-  user = await helpers.saveUser(helpers.createUser({ name: 'Ana' }));
+/** Une personne connectée avec Google, et les en-têtes de son navigateur. */
+async function createSignedInUser(name: string) {
+  const user = await helpers.saveUser(helpers.createUser({ name }));
   await internalAdapter.createAccount({
     userId: user.id,
     providerId: 'google',
     accountId: user.id,
   });
-  headers = await helpers.getAuthHeaders({ userId: user.id });
+  return { user, headers: await helpers.getAuthHeaders({ userId: user.id }) };
+}
+
+let user: { id: string; email: string };
+let headers: Headers;
+
+beforeEach(async () => {
+  ({ user, headers } = await createSignedInUser('Ana'));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -109,19 +119,34 @@ async function cookieFor(url: string) {
   return cookie;
 }
 
+/** Les en-têtes d'un navigateur qui renvoie les cookies reçus dans cette réponse. */
+function withCookiesOf(response: Response) {
+  const cookies = response.headers.getSetCookie().map((value) => value.split(';')[0]);
+  return new Headers({ cookie: cookies.join('; ') });
+}
+
 /** Lance la connexion avec Google : l'adresse où aller, et les cookies à renvoyer au retour. */
 async function signInWithGoogle() {
   const response = await post('/sign-in/social', {
     provider: 'google',
+    callbackURL: '/account',
     errorCallbackURL: '/login',
   });
   expect(response.status).toBe(200);
   const { url } = (await response.json()) as { url: string };
-  const cookie = response.headers
-    .getSetCookie()
-    .map((value) => value.split(';')[0])
-    .join('; ');
-  return { googleUrl: new URL(url), headers: new Headers({ cookie }) };
+  const googleUrl = new URL(url);
+  const state = googleUrl.searchParams.get('state') ?? '';
+  return { googleUrl, state, headers: withCookiesOf(response) };
+}
+
+/** La réponse de Google qui dit qui est la personne. La signature du jeton n'est pas vérifiée. */
+function googleTokens(profile: object) {
+  const encode = (part: object) => Buffer.from(JSON.stringify(part)).toString('base64url');
+  return Response.json({
+    access_token: 'jeton',
+    token_type: 'Bearer',
+    id_token: `${encode({ alg: 'RS256' })}.${encode(profile)}.signature`,
+  });
 }
 
 describe('session', () => {
@@ -192,10 +217,36 @@ describe('connexion avec Google', () => {
     expect(googleUrl.searchParams.get('redirect_uri')).toBe(`${appUrl}/api/auth/callback/google`);
   });
 
+  test('un retour réussi crée le compte et sa session, puis ouvre la page demandée', async () => {
+    const email = `ben-${randomUUID()}@example.com`;
+    const signIn = await signInWithGoogle();
+    // Le seul appel vers Google : le code reçu contre l'identité. Rien ne part vers l'extérieur.
+    const google = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        googleTokens({ sub: randomUUID(), name: 'Ben', email, email_verified: true }),
+      )
+      .mockRejectedValue(new Error('Appel sortant inattendu'));
+
+    const query = new URLSearchParams({ code: 'code', state: signIn.state });
+    const response = await get(`/callback/google?${query}`, signIn.headers);
+
+    expect(google.mock.calls.map(([url]) => String(url))).toEqual([
+      'https://oauth2.googleapis.com/token',
+    ]);
+    expect([response.status, response.headers.get('location')]).toEqual([302, '/account']);
+    const created = await db.select().from(userTable).where(eq(userTable.email, email));
+    expect(created).toMatchObject([{ name: 'Ben', email }]);
+    const id = created[0]?.id ?? '';
+    expect(await countRows(id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
+    const accounts = await db.select().from(account).where(eq(account.userId, id));
+    expect(accounts).toMatchObject([{ providerId: 'google' }]);
+    expect((await getSession(withCookiesOf(response)))?.user.id).toBe(id);
+  });
+
   test('une connexion annulée revient sur la page de connexion', async () => {
     const signIn = await signInWithGoogle();
-    const state = signIn.googleUrl.searchParams.get('state') ?? '';
-    const query = new URLSearchParams({ error: 'access_denied', state });
+    const query = new URLSearchParams({ error: 'access_denied', state: signIn.state });
 
     const cancelled = await get(`/callback/google?${query}`, signIn.headers);
 
@@ -220,6 +271,20 @@ describe('compte', () => {
     expect(await countRows(user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
     expect((await deleteUser(headers)).status).toBe(200);
     expect(await countRows(user.id)).toEqual({ users: 0, sessions: 0, accounts: 0 });
+  });
+
+  test('ne supprime rien sans session', async () => {
+    expect((await deleteUser(new Headers())).status).toBe(401);
+    expect(await countRows(user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
+  });
+
+  test("ne supprime rien du compte d'une autre personne", async () => {
+    const ben = await createSignedInUser('Ben');
+
+    expect((await deleteUser(headers)).status).toBe(200);
+
+    expect((await countRows(user.id)).users).toBe(0);
+    expect(await countRows(ben.user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
   });
 
   test('ne supprime rien quand la suppression échoue en route', async () => {

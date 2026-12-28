@@ -115,9 +115,13 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
 - L'appareil retient le nom, l'email et l'identifiant du compte (`frontend/src/data/account.ts`) : l'app
   s'ouvre ensuite sans attendre le serveur. La session est vérifiée en arrière-plan, au démarrage et au
   retour du réseau.
-- Si la session a expiré, l'app reste utilisable et propose de se reconnecter. Un serveur injoignable
-  ou une réponse illisible ne déconnecte personne.
-- Supprimer son compte l'efface du serveur. Better Auth demande une connexion de moins d'un jour.
+- Si la session a expiré, l'app reste utilisable et propose de se reconnecter. Un serveur injoignable,
+  muet pendant 10 secondes ou dont la réponse est illisible ne déconnecte personne.
+- Les onglets d'un navigateur partagent la même session. Quand l'un se déconnecte ou change de compte,
+  les autres le suivent (événement `storage`).
+- Supprimer son compte l'efface du serveur. Better Auth demande une connexion de moins d'un jour. L'app
+  relit la session juste avant : si un autre compte est connecté, rien n'est supprimé. Si la réponse se
+  perd, elle relit la session pour savoir si le compte existe encore.
 
 La base locale n'est pas encore effacée à la déconnexion : elle ne contient pas de données de compte.
 

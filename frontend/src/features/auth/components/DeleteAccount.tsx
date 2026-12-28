@@ -1,14 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { deleteAccount } from '@/data/account';
+import { type DeletionResult, deleteAccount } from '@/data/account';
 import { Button } from '@/ui/Button';
 import { NetworkError } from './NetworkError';
 import { ReconnectButton } from './ReconnectButton';
 
-type Step = 'idle' | 'confirming' | 'deleting' | 'unreachable' | 'recent-sign-in-required';
+type Step = 'idle' | 'confirming' | 'deleting' | Exclude<DeletionResult, 'deleted'>;
+
+interface DeleteAccountProps {
+  /** Le compte affiché. */
+  accountId: string;
+}
 
 /** La suppression du compte, confirmée dans la page. */
-export function DeleteAccount() {
+export function DeleteAccount({ accountId }: DeleteAccountProps) {
   const [step, setStep] = useState<Step>('idle');
+  // Un autre onglet peut changer le compte affiché : la confirmation reste pour celui du départ.
+  const confirmedId = useRef(accountId);
   const openButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const reconnectButton = useRef<HTMLButtonElement>(null);
@@ -16,24 +23,40 @@ export function DeleteAccount() {
 
   // Le bouton qui avait le focus disparaît ou se désactive : le focus suit, sur le choix sans risque.
   useEffect(() => {
-    if (step === 'confirming' || step === 'unreachable') cancelButton.current?.focus();
+    if (step === 'confirming' || step === 'unreachable' || step === 'unconfirmed') {
+      cancelButton.current?.focus();
+    }
     if (step === 'recent-sign-in-required') reconnectButton.current?.focus();
-    if (step === 'idle' && wasOpened.current) openButton.current?.focus();
+    if ((step === 'idle' && wasOpened.current) || step === 'account-changed') {
+      openButton.current?.focus();
+    }
     if (step !== 'idle') wasOpened.current = true;
   }, [step]);
 
-  async function handleConfirm() {
-    setStep('deleting');
-    const result = await deleteAccount();
-    // Une fois le compte supprimé, RequireAccount quitte la page.
-    if (result !== 'deleted') setStep(result);
+  function handleOpen() {
+    confirmedId.current = accountId;
+    setStep('confirming');
   }
 
-  if (step === 'idle') {
+  async function handleConfirm() {
+    setStep('deleting');
+    const result = await deleteAccount(confirmedId.current);
+    // Une fois le compte supprimé, RequireAccount quitte la page, sauf si un autre s'est connecté.
+    setStep(result === 'deleted' ? 'idle' : result);
+  }
+
+  if (step === 'idle' || step === 'account-changed') {
     return (
-      <Button ref={openButton} variant="danger" onClick={() => setStep('confirming')}>
-        Supprimer mon compte
-      </Button>
+      <div className="flex flex-col gap-2">
+        <Button ref={openButton} variant="danger" onClick={handleOpen}>
+          Supprimer mon compte
+        </Button>
+        {step === 'account-changed' && (
+          <p role="alert" className="text-danger">
+            Le compte connecté a changé. Vérifie le nom affiché avant de recommencer.
+          </p>
+        )}
+      </div>
     );
   }
 
@@ -61,6 +84,11 @@ export function DeleteAccount() {
         Annuler
       </Button>
       {step === 'unreachable' && <NetworkError />}
+      {step === 'unconfirmed' && (
+        <p role="alert" className="text-danger">
+          Impossible de savoir si ton compte a été effacé. Réessaie avec du réseau.
+        </p>
+      )}
     </div>
   );
 }

@@ -61,6 +61,23 @@ test('se déconnecter ferme la session', async ({ page, context, signIn }) => {
   expect(await serverSession(context, cookies)).toBeNull();
 });
 
+test('se déconnecter dans un onglet déconnecte aussi les autres', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  const { email } = await signIn(context);
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto('/account');
+    await expect(tab.getByText(email)).toBeVisible();
+  }
+
+  await page.getByRole('button', { name: 'Se déconnecter' }).click();
+
+  await expect(other).toHaveURL('/login');
+});
+
 test('supprimer son compte le fait disparaître', async ({ page, context, signIn }) => {
   const { email } = await signIn(context);
   await page.goto('/account');
@@ -88,5 +105,6 @@ test('une session expirée laisse l’écran visible et propose de se reconnecte
 
   await expect(page.getByText('Reconnecte-toi pour synchroniser.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Se reconnecter' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Frigolo' })).toBeVisible();
+  // Sur l'accueil, et non sur la connexion, où « Frigolo » est aussi le titre.
+  await expect(page.getByText('Base locale prête')).toBeVisible();
 });

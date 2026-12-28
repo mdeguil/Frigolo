@@ -15,7 +15,7 @@ export function AccountPage() {
         <p className="text-ink-muted text-sm">{state.account.email}</p>
       </div>
       <SignOut />
-      <DeleteAccount />
+      <DeleteAccount accountId={state.account.id} />
     </main>
   );
 }
