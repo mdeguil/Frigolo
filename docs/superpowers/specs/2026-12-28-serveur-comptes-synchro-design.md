@@ -1,8 +1,8 @@
 # Étape 1 : serveur, comptes et synchronisation
 
-- Statut : à valider
+- Statut : validé le 2026-12-28
 - Date : 2026-12-28
-- Remplace, une fois validé : l'ADR 0002 (PowerSync et Supabase) et la partie back de l'ADR 0004
+- Remplace : l'ADR 0002 (PowerSync et Supabase) et la partie back de l'ADR 0004
 
 ## But
 
@@ -237,10 +237,10 @@ jour nécessaire » : l'app garde sa file et propose de recharger.
 - Le service worker ne doit pas intercepter `/api/`. Sinon, il servirait la page d'accueil au retour de
   Google et la connexion échouerait.
 
-### À vérifier avant tout le reste
+### À vérifier avant la synchro
 
 La connexion Google depuis une app installée sur l'écran d'accueil d'un iPhone a longtemps été cassée.
-Avant de construire dessus, une page minimale jetable vérifie sur un vrai iPhone que :
+Avant de construire la synchro dessus, un essai sur un vrai iPhone, avec le lot 1, vérifie que :
 
 1. la connexion lancée depuis l'app installée revient bien dans l'app installée ;
 2. la session survit à la fermeture de l'app ;
@@ -319,9 +319,8 @@ Téléphone                      PC
 
 Une PR par lot, chacune utilisable et testée :
 
-0. test de la connexion Google sur iPhone, jetable. Le serveur et la base du lot 1 n'en dépendent pas et
-   peuvent avancer en même temps ;
-1. serveur, PostgreSQL et comptes, à la place de Supabase ;
+1. serveur, PostgreSQL et comptes, à la place de Supabase, puis test de la connexion Google sur iPhone. Le
+   lot 2 ne commence pas avant ce test ;
 2. base locale, synchro et `lists`, à la place de PowerSync et de `home` ;
 3. `items` et écran de liste complet.
 
