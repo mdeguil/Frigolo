@@ -82,7 +82,7 @@ frontend/
 
 ---
 
-### Tâche 1 : serveur Node et PostgreSQL à la place de Supabase
+### Task 1: serveur Node et PostgreSQL à la place de Supabase
 
 **Fichiers**
 - Supprimer : `backend/supabase/`
@@ -174,7 +174,7 @@ test("une route d'API inconnue répond en JSON", async () => {
   .github package.json biome.json` ne rend rien.
 - [ ] **Étape 8 : commiter.** `feat(db): remplacer Supabase par un serveur Node et PostgreSQL`
 
-### Tâche 2 : comptes et sessions côté serveur
+### Task 2: comptes et sessions côté serveur
 
 **Fichiers**
 - Créer : `backend/drizzle.config.ts`, `src/db/migrate.ts`, `src/features/auth/schema.ts`, `auth.ts`,
@@ -258,7 +258,7 @@ test('demande une connexion récente pour supprimer le compte', async () => {
 - [ ] **Étape 6 : vérifier.** `npm run db:test` et `npm run check` passent.
 - [ ] **Étape 7 : commiter.** `feat(auth): gérer les comptes Google sur le serveur`
 
-### Tâche 3 : le serveur sert l'app
+### Task 3: le serveur sert l'app
 
 **Fichiers**
 - Créer : `backend/src/static.ts`, `backend/src/static.test.ts`, `frontend/e2e/support/environment.ts`,
@@ -318,7 +318,7 @@ test("le service worker laisse passer l'API", async ({ page }) => {
   compris.
 - [ ] **Étape 9 : commiter.** `feat(pwa): servir l'app et l'API depuis le même serveur`
 
-### Tâche 4 : le compte connu de l'appareil
+### Task 4: le compte connu de l'appareil
 
 **Fichiers**
 - Créer : `frontend/src/data/auth-client.ts`, `frontend/src/data/account.ts`
@@ -391,7 +391,7 @@ test('supprimer le compte peut demander une connexion récente', async () => {
 - [ ] **Étape 5 : vérifier.** `npm run check` passe.
 - [ ] **Étape 6 : commiter.** `feat(auth): retenir le compte pour ouvrir l'app hors ligne`
 
-### Tâche 5 : connexion et page du compte
+### Task 5: connexion et page du compte
 
 **Fichiers**
 - Créer, dans `frontend/src/features/auth/` : `components/LoginPage.tsx`, `AccountPage.tsx`,
@@ -479,7 +479,7 @@ test('supprimer son compte le fait disparaître', async ({ page, context, signIn
   `/account` en 390 × 844 et en 1280 × 800.
 - [ ] **Étape 6 : commiter.** `feat(auth): se connecter avec Google et gérer son compte`
 
-### Tâche 6 : documentation et réglages de Claude
+### Task 6: documentation et réglages de Claude
 
 **Fichiers**
 - Créer : `docs/adr/0005-serveur-node-et-synchro-maison.md`, `docs/google-login.md`
@@ -504,7 +504,7 @@ test('supprimer son compte le fait disparaître', async ({ page, context, signIn
   une app qui démarre.
 - [ ] **Étape 5 : commiter.** `docs(repo): documenter le serveur et la connexion Google`
 
-### Tâche 7 : test sur un vrai iPhone, avant le lot 2
+### Task 7: test sur un vrai iPhone, avant le lot 2
 
 Fait par le porteur du projet, avec `docs/google-login.md`. Le PC lance `npm start`, et
 `cloudflared tunnel --url http://localhost:3000` donne une adresse HTTPS temporaire, à reporter dans `APP_URL` et
