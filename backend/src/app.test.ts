@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { afterAll, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../test/global-setup.ts';
@@ -62,5 +65,18 @@ describe('createApp', () => {
   test("une route d'API inconnue répond en JSON", async () => {
     const response = await app.request('/api/nope');
     expect([response.status, await response.json()]).toEqual([404, { error: 'not-found' }]);
+  });
+
+  test("avec l'app construite, sert l'app et garde l'API", async () => {
+    const appRoot = await mkdtemp(join(tmpdir(), 'frigolo-app-'));
+    await writeFile(join(appRoot, 'index.html'), '<title>Frigolo</title>');
+    const served = createApp({ db: online.db, auth: createAuth(config, online.db), appRoot });
+
+    const page = await served.request('/account');
+    expect(await page.text()).toBe('<title>Frigolo</title>');
+    const unknown = await served.request('/api/nope');
+    expect([unknown.status, await unknown.json()]).toEqual([404, { error: 'not-found' }]);
+
+    await rm(appRoot, { recursive: true, force: true });
   });
 });

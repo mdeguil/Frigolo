@@ -32,12 +32,16 @@ export default defineConfig({
         // Variantes chiffrées de SQLite, inutilisées.
         globIgnores: ['**/mc-wa-sqlite*'],
         maximumFileSizeToCacheInBytes: 3 * MEGABYTE,
+        // Sans cela, le service worker répondrait avec l'app au retour de la connexion Google.
+        navigateFallbackDenylist: [/^\/api\//],
       },
     }),
   ],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
+  // Objet, et non simple adresse : l'en-tête Host reste celui de l'app, que Better Auth vérifie.
+  server: { proxy: { '/api/': { target: 'http://localhost:3000' } } },
   // PowerSync charge lui-même ses workers et ses fichiers WebAssembly.
   optimizeDeps: { exclude: ['@powersync/web'] },
   worker: { format: 'es' },

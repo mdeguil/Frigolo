@@ -1,17 +1,19 @@
 import { defineConfig, devices } from '@playwright/test';
-
-const baseURL = 'http://localhost:4173';
+import { e2eUrl, serverEnv } from './e2e/support/environment';
 
 export default defineConfig({
   testDir: 'e2e',
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL, trace: 'retain-on-failure' },
-  // Les tests portent sur le build de production : c'est lui qui a un service worker.
+  use: { baseURL: e2eUrl, trace: 'retain-on-failure' },
+  // Les tests portent sur le build de production, servi par le vrai serveur : c'est ce build qui a
+  // un service worker. PostgreSQL doit être lancé.
   webServer: {
-    command: 'npm run build && npm run preview -- --port 4173 --strictPort',
-    url: baseURL,
-    // Réutiliser un `npm run preview` déjà lancé testerait un ancien build.
+    command:
+      'npm run build && node ../backend/test/reset-database.ts && node ../backend/src/server.ts',
+    env: serverEnv,
+    url: `${e2eUrl}/api/health`,
+    // Réutiliser un serveur déjà lancé testerait un ancien build, sur une autre base.
     reuseExistingServer: false,
   },
   projects: [
@@ -20,7 +22,7 @@ export default defineConfig({
       name: 'webkit',
       use: { ...devices['Desktop Safari'] },
       // Playwright ne sait piloter les service workers que dans Chromium.
-      testIgnore: 'offline.spec.ts',
+      testIgnore: ['offline.spec.ts', 'server.spec.ts'],
     },
   ],
 });
