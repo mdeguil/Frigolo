@@ -1,5 +1,6 @@
 import { Navigate, useSearchParams } from 'react-router';
 import { Button } from '@/ui/Button';
+import { TextLink } from '@/ui/TextLink';
 import { useAccount } from '../hooks/useAccount';
 import { useGoogleSignIn } from '../hooks/useGoogleSignIn';
 import { NetworkError } from './NetworkError';
@@ -10,7 +11,8 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const error = searchParams.get('error');
 
-  if (account.status === 'signed-in' && account.session === 'active') {
+  // Après une connexion annulée, on reste ici pour l'expliquer.
+  if (account.status === 'signed-in' && account.session === 'active' && error === null) {
     return <Navigate to="/" replace />;
   }
 
@@ -28,6 +30,7 @@ export function LoginPage() {
             : "La connexion avec Google n'a pas abouti. Réessaie."}
         </p>
       )}
+      {account.status === 'signed-in' && <TextLink to="/">Retour à l'accueil</TextLink>}
     </main>
   );
 }

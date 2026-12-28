@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -64,6 +64,65 @@ test.each([
   renderAt(`/login?error=${error}`);
 
   expect(screen.getByRole('alert').textContent).toBe(message);
+});
+
+/** Le navigateur réaffiche la page : depuis son cache arrière/avant si `persisted`. */
+function showPage(persisted: boolean) {
+  act(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted }));
+  });
+}
+
+test('réactive le bouton quand on revient de Google avec « Retour »', async () => {
+  renderAt('/login');
+  await userEvent.click(button());
+
+  showPage(false);
+  expect(button().disabled).toBe(true);
+
+  showPage(true);
+  expect(button().disabled).toBe(false);
+});
+
+test('n’écoute plus la page une fois démontée', () => {
+  const added = vi.spyOn(window, 'addEventListener');
+  const removed = vi.spyOn(window, 'removeEventListener');
+  renderAt('/login');
+  const listener = added.mock.calls.find(([type]) => type === 'pageshow')?.[1];
+
+  cleanup();
+
+  expect(listener).toBeDefined();
+  expect(removed).toHaveBeenCalledWith('pageshow', listener);
+  vi.restoreAllMocks();
+});
+
+function homeLink() {
+  return screen.queryByRole('link', { name: "Retour à l'accueil" });
+}
+
+test.each([
+  ['access_denied', 'Connexion annulée.'],
+  ['state_mismatch', "La connexion avec Google n'a pas abouti. Réessaie."],
+])('garde le message %s et une issue avec un compte actif', (error, message) => {
+  vi.mocked(getAccountState).mockReturnValue({ status: 'signed-in', account, session: 'active' });
+  renderAt(`/login?error=${error}`);
+
+  expect(screen.getByRole('alert').textContent).toBe(message);
+  expect(homeLink()?.getAttribute('href')).toBe('/');
+});
+
+test('propose de revenir à l’accueil quand la session a expiré', () => {
+  vi.mocked(getAccountState).mockReturnValue({ status: 'signed-in', account, session: 'expired' });
+  renderAt('/login?error=access_denied');
+
+  expect(homeLink()).toBeTruthy();
+});
+
+test('ne propose pas l’accueil sans compte', () => {
+  renderAt('/login?error=access_denied');
+
+  expect(homeLink()).toBeNull();
 });
 
 test('renvoie vers l’accueil quand le compte est actif', () => {

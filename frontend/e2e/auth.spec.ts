@@ -29,6 +29,26 @@ test('la connexion annulée est expliquée', async ({ page }) => {
   await expect(page.getByText('Connexion annulée.')).toBeVisible();
 });
 
+test('une reconnexion annulée reste expliquée et laisse revenir à l’accueil', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  const checked = page.waitForResponse('**/api/auth/get-session');
+  await page.goto('/login?error=access_denied');
+  await checked;
+
+  // Le lien n'apparaît qu'une fois le compte connu : la réponse du serveur est alors prise en compte.
+  await expect(page.getByRole('link', { name: "Retour à l'accueil" })).toBeVisible();
+  await expect(page.getByText('Connexion annulée.')).toBeVisible();
+  await expect(page).toHaveURL('/login?error=access_denied');
+
+  await page.getByRole('link', { name: "Retour à l'accueil" }).click();
+  await expect(page).toHaveURL('/');
+  await expect(page.getByText('Base locale prête')).toBeVisible();
+});
+
 test('se déconnecter ferme la session', async ({ page, context, signIn }) => {
   const { email } = await signIn(context);
   await page.goto('/account');
