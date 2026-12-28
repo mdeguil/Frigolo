@@ -2,19 +2,22 @@
 
 Web app de listes de courses partagées, installable (PWA) et utilisable hors ligne. Web uniquement.
 Feuille de route : liste partagée (V1), recettes qui remplissent la liste (V2), import de recettes
-par IA, puis stock simplifié. État actuel : socle technique, sans fonctionnalité métier.
+par IA, puis stock simplifié. État actuel : comptes Google (serveur Node),
+pas encore de fonctionnalité métier. PowerSync reste en place jusqu'au lot 2.
 
 ## Commandes
 
 | Commande | Effet |
 | --- | --- |
-| `npm run dev` | App sur `http://localhost:5173`, sans Docker |
-| `npm run check` | Lint, typecheck, tests unitaires et build |
+| `npm run dev` | App (`http://localhost:5173`) et serveur (port 3000). Demande `db:start` et `backend/.env` |
+| `npm start` | Construit l'app et la sert avec l'API sur `http://localhost:3000` |
+| `npm run check` | Lint, typecheck, tests unitaires du front et build, sans base |
 | `npm run lint:fix` | Corrige le lint et le formatage |
-| `npm run e2e` | Parcours Playwright sur le build de production |
-| `npm run db:start` / `db:stop` | PostgreSQL local (Docker), Studio sur `http://localhost:54323` |
-| `npm run db:test` | Tests pgTAP, base locale démarrée |
-| `npm run db:migration -- --name <nom>` | Génère la migration depuis `backend/supabase/schemas/` et l'applique |
+| `npm run e2e` | Parcours Playwright sur le build de production, base démarrée |
+| `npm run db:start` / `db:stop` | PostgreSQL local (Docker, port 54322) |
+| `npm run db:test` | Tests du serveur, base locale démarrée |
+| `npm run db:migration -- --name <nom>` | Génère la migration depuis les `schema.ts` et l'applique |
+| `npm run db:migrate` | Applique les migrations qui manquent |
 | `npm run db:reset` | Recrée la base locale : efface ses données |
 
 ## Architecture
@@ -26,16 +29,19 @@ Deux espaces de travail npm, chacun avec son `package.json`. Les commandes se la
 - `src/app` : point d'entrée, routes, providers
 - `src/features/<nom>` : une fonctionnalité, avec `components/`, `hooks/`, `queries.ts` (lectures),
   `mutations.ts` (écritures) et `index.ts` (seule porte d'entrée)
-- `src/data` : base locale et schéma
+- `src/data` : base locale, schéma, compte de l'appareil et tout le réseau
 - `src/ui` : composants visuels sans métier
 - `src/lib` : fonctions pures
 - `e2e` : parcours Playwright
 
-`backend/`, la base serveur Supabase. Il n'y a pas de serveur Node :
+`backend/`, le serveur Node (Hono, Better Auth, Drizzle, PostgreSQL). Node exécute son TypeScript sans
+build : imports relatifs avec `.ts`, pas d'`enum` ni de propriétés de constructeur.
 
-- `supabase/schemas/<nom>` : tables, RLS et fonctions SQL d'une feature
-- `supabase/tests/<nom>` : ses tests pgTAP ; à la racine de `tests/`, ceux qui valent pour toutes
-- `supabase/migrations` : généré depuis `schemas/` par `npm run db:migration -- --name <nom>`
+- `src/features/<nom>` : tables (`schema.ts`), droits, règles et tests d'une feature ; `index.ts` est
+  sa seule porte d'entrée
+- `src/db` : connexion et migrations ; `src/app.ts` : routes ; `src/server.ts` : démarrage
+- `test` : préparation des bases de test
+- `migrations` : généré depuis les `schema.ts` par `npm run db:migration -- --name <nom>`
 
 Une feature porte le même nom des deux côtés. Un dossier n'est créé que s'il contient un vrai fichier.
 Détails : `docs/architecture.md`. Décisions : `docs/adr/`.
@@ -44,14 +50,14 @@ Dépendances du front, vérifiées par Biome (`noRestrictedImports` dans `fronte
 
 - `app` importe `features`, qui importent `data`, `ui` et `lib`. Jamais dans l'autre sens.
 - Une feature s'importe seulement par `@/features/<nom>`. À l'intérieur, imports relatifs.
-- `@powersync/web` et `@supabase/supabase-js` ne s'importent que dans `src/data`.
+- `@powersync/web` et `better-auth` ne s'importent que dans `src/data`.
 
 React : un composant par fichier, du même nom ; le chargement de données vit dans un hook, jamais dans
 un composant d'affichage.
 
 ## Règles hors ligne (non négociables)
 - Un écran lit et écrit uniquement dans la base locale. Jamais d'appel réseau direct depuis une feature.
-- Exceptions, dans `src/data`, quand le serveur existera : connexion, création et acceptation d'une invitation. L'interface dit clairement qu'il faut du réseau.
+- Exceptions, dans `src/data` : connexion, déconnexion, suppression du compte, création et acceptation d'une invitation. L'interface dit clairement qu'il faut du réseau.
 - Identifiants : UUID générés sur l'appareil.
 - Suppression douce (`deleted_at`), jamais de suppression physique depuis l'app.
 - Une modification n'envoie que les champs changés, pour que deux personnes puissent modifier le même article.

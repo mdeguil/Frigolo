@@ -10,11 +10,16 @@ paths:
 | --- | --- | --- |
 | Unité | Vitest, à côté du fichier testé | Fonctions de `lib`, états d'un composant (chargement, vide, erreur) |
 | Parcours | Playwright, dans `frontend/e2e/` | Ce que l'utilisateur fait, sur le build de production |
-| Base serveur | pgTAP, dans `backend/supabase/tests/<feature>/` | RLS et contraintes |
+| Serveur | Vitest sur un vrai PostgreSQL (`npm run db:test`), à côté du fichier testé | Routes, droits (un non-membre ne lit rien), contraintes |
 
+- `npm run check` ne lance que les tests du front : après un changement dans `backend/`, lancer aussi
+  `npm run db:test`.
+- Une base simulée ne suffit pas pour le serveur : elle ne reproduit pas les écritures simultanées.
+- Les parcours ne contactent jamais Google : `frontend/e2e/support/fixtures.ts` crée la session dans la
+  base de test (`signIn`). Aucune route de connexion de test n'existe dans le serveur.
 - Tout parcours d'écriture a une version hors ligne : écrire, couper le réseau, recharger, relire.
-- jsdom n'a ni worker ni OPFS : dans Vitest, on remplace les modules de `@/data`, ainsi que
-  `queries.ts` et `mutations.ts` de la feature, avec une fabrique (`vi.mock(chemin, () => ({ … }))`).
+- jsdom n'a ni worker ni OPFS : dans Vitest, on remplace les modules de `@/data` (comme
+  `@/data/account`), ainsi que `queries.ts` et `mutations.ts` de la feature, avec une fabrique (`vi.mock(chemin, () => ({ … }))`).
   Jamais le hook. La vraie base se teste avec Playwright.
 - Le contexte par défaut de Playwright équivaut à la navigation privée : WebKit y garde la base en
   mémoire. Pour tester la persistance, partir de `persistence.spec.ts`.
