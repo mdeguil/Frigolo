@@ -10,11 +10,11 @@
           "options": {
             "paths": {
               "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-              "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+              "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
             },
             "patterns": [
               {
-                "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                "group": ["@powersync/web/**", "better-auth/**"],
                 "message": "À importer seulement dans src/data."
               },
               {
@@ -42,11 +42,11 @@
               "options": {
                 "paths": {
                   "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "group": ["@powersync/web/**", "better-auth/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -82,11 +82,11 @@
               "options": {
                 "paths": {
                   "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "group": ["@powersync/web/**", "better-auth/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -122,11 +122,11 @@
               "options": {
                 "paths": {
                   "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "group": ["@powersync/web/**", "better-auth/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -199,11 +199,11 @@
               "options": {
                 "paths": {
                   "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "group": ["@powersync/web/**", "better-auth/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -244,11 +244,11 @@
               "options": {
                 "paths": {
                   "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "@supabase/supabase-js": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "@supabase/supabase-js/**"],
+                    "group": ["@powersync/web/**", "better-auth/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {

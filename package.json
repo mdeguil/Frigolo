@@ -11,10 +11,10 @@
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
-    "dev": "npm run dev -w frontend --",
+    "dev": "concurrently --kill-others --names front,back \"npm run dev -w frontend\" \"npm run dev -w backend\"",
+    "start": "npm run build && npm run start -w backend",
     "build": "npm run build -w frontend --",
-    "preview": "npm run preview -w frontend --",
-    "typecheck": "npm run typecheck -w frontend --",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "npm run test -w frontend --",
@@ -24,14 +24,16 @@
     "db:start": "npm run db:start -w backend --",
     "db:stop": "npm run db:stop -w backend --",
     "db:reset": "npm run db:reset -w backend --",
-    "db:migration": "npm run db:migration -w backend --",
+    "db:migrate": "npm run db:migrate -w backend --",
     "db:test": "npm run db:test -w backend --",
+    "db:migration": "npm run db:migration -w backend --",
     "prepare": "lefthook install"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
+    "concurrently": "^10.1.0",
     "lefthook": "^2.3.3"
   }
 }

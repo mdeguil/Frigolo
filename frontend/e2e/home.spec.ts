@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/fixtures';
 
-test('la page s’ouvre et la base locale répond', async ({ page }) => {
+test('la page s’ouvre et la base locale répond', async ({ page, context, signIn }) => {
+  await signIn(context);
   await page.goto('/');
 
   await expect(page.getByRole('heading', { name: 'Frigolo' })).toBeVisible();

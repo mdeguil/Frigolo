@@ -1,6 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/fixtures';
 
-test('l’app et ses données restent disponibles hors ligne', async ({ page, context }) => {
+test('l’app et ses données restent disponibles hors ligne', async ({ page, context, signIn }) => {
+  await signIn(context);
   await page.goto('/');
   await expect(page.getByText('Ouvertures sur cet appareil : 1')).toBeVisible();
   // Une base en mémoire pourrait survivre à un simple rechargement : on exige une base persistante.

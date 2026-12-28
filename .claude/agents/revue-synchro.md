@@ -1,6 +1,6 @@
 ---
 name: revue-synchro
-description: Relecteur en lecture seule des données et de la synchro. À appeler sur tout changement de schéma, de règle d'accès (RLS), de règle de synchro ou d'écriture dans la base locale. Rend « OK » ou « Changements requis », avec fichier et ligne.
+description: Relecteur en lecture seule des données et de la synchro. À appeler sur tout changement de schéma, de règle d'accès, de route du serveur, de synchro ou d'écriture dans la base locale. Rend « OK » ou « Changements requis », avec fichier et ligne.
 tools: Read, Grep, Glob, Bash
 ---
 
@@ -17,16 +17,36 @@ Tu relis les changements de données de Frigolo. Tu ne modifies rien : Bash sert
 ## Ce que tu cherches
 
 - **Fuite de données** : un compte peut lire ou modifier un foyer ou une liste dont il n'est pas
-  membre, par une règle RLS, une règle de synchro ou une fonction `security definer`.
-- **Table sans RLS**, ou RLS activée sans test qui prouve qu'un non-membre ne lit rien.
-- **Oubli d'un des quatre endroits** : migration, RLS, règles de synchro, schéma local.
-- **SQL sans migration** : `backend/supabase/schemas/` modifié sans la migration générée qui va avec, ou
-  l'inverse.
+  membre, ou les données d'un autre compte ; une personne sans session peut lire ou modifier des
+  données. Les droits se vérifient dans le serveur, sur chaque route, jamais par l'app seule.
+- **Route sans preuve** : une route qui lit ou écrit des données sans test qui prouve qu'un non-membre,
+  un autre compte et une personne sans session ne lisent et ne modifient rien.
+- **Suppression du compte incomplète** : une table liée à un compte dont les données restent après la
+  suppression, ou une suppression qui peut s'arrêter à moitié. C'est la seule suppression physique
+  permise.
+- **Données laissées sur l'appareil** : ce qu'un compte y a enregistré reste lisible après une
+  déconnexion, une suppression ou un changement de compte.
+- **Schéma sans migration** : un `schema.ts` de `backend/src/features/` modifié sans la migration
+  générée qui va avec, ou l'inverse.
 - **Écriture qui contourne la base locale** : appel réseau depuis une feature, hors des exceptions
   listées dans `CLAUDE.md`.
 - **Perte de modification en cas de conflit** : envoi de la ligne entière au lieu des champs
-  changés, suppression physique, identifiant généré par le serveur.
+  changés, suppression physique, identifiant généré par le serveur (hors tables des comptes, gérées
+  par Better Auth).
 - **Migration déjà fusionnée modifiée** au lieu d'une nouvelle migration.
+
+### À partir de la synchro (lot 2, prévu par la conception, pas encore écrit)
+
+Ne les vérifie que si le diff contient de la synchro. Référence :
+`docs/superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md`.
+
+- Droits non vérifiés à un `push`, un `pull` ou une annonce.
+- Envoi répété appliqué deux fois, ou deux envois simultanés qui en perdent un.
+- Ligne et file d'attente écrites hors d'une même transaction.
+- `pull` qui écrase les modifications encore en attente.
+- Refus du serveur qui n'est pas montré à l'utilisateur.
+- Champ ou table ajouté à un endroit et oublié à un autre : table et migration, déclaration à `sync`,
+  format dans `shared/`, schéma Dexie.
 
 ## Réponse
 

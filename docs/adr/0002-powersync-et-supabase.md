@@ -1,6 +1,6 @@
 # 0002. PowerSync et Supabase pour les données
 
-- Statut : accepté, à confirmer sur iPhone
+- Statut : remplacé par 0005
 - Date : 2026-12-22
 
 ## Contexte

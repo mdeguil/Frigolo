@@ -1,0 +1,52 @@
+{
+  "$schema": "../node_modules/@biomejs/biome/configuration_schema.json",
+  "root": false,
+  "extends": "//",
+  "linter": {
+    "rules": {
+      "style": {
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "patterns": [
+              {
+                "group": ["**/features/*/**", "!**/features/*/index.ts"],
+                "message": "Une feature s'importe par son index.ts."
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/features/*/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/features/*/**", "!**/features/*/index.ts"],
+                    "message": "Une feature s'importe par son index.ts."
+                  },
+                  {
+                    "group": ["../*/**", "!../*/index.ts", "!../../**"],
+                    "message": "Une feature voisine s'importe par son index.ts."
+                  },
+                  {
+                    "group": ["**/app.ts", "**/server.ts"],
+                    "message": "Une feature n'importe ni app ni server : la dépendance va dans l'autre sens."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

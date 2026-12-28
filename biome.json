@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!backend/supabase/config.jsonc"]
+    "includes": ["**", "!backend/migrations"]
   },
   "formatter": {
     "indentStyle": "space",
