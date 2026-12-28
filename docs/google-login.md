@@ -54,6 +54,9 @@ ajoutée, attends quelques minutes.
 
 ## 4. Remplir `backend/.env`
 
+Il faut d'abord Docker lancé et le projet installé : voir les
+[prérequis](../README.md#prérequis) et l'[installation](../README.md#installation).
+
 **Le secret ne se colle jamais dans une discussion, une issue ni un commit.** Sa seule place est
 `backend/.env`, que Git ignore.
 
@@ -76,6 +79,14 @@ ajoutée, attends quelques minutes.
 3. Lance `npm run db:start`, puis `npm run dev` (relance-le s'il tournait déjà).
 4. Ouvre `http://localhost:5173` et clique sur « Continuer avec Google ».
 
+### Si ça ne marche pas
+
+- « La connexion avec Google n'a pas abouti » : vérifie le **Client ID**, le **Client secret** et
+  `APP_URL`, puis relance le serveur.
+- « Il faut du réseau » alors que tu en as : vérifie que le serveur tourne et que l'adresse ouverte est
+  exactement celle d'`APP_URL`.
+- Une erreur sur la page de Google : vérifie le **Client ID** et l'adresse de retour.
+
 ## 5. Essayer sur un iPhone
 
 Cet essai est à faire avant de commencer la synchro. Google exige une adresse en HTTPS (sauf pour
@@ -96,13 +107,16 @@ Cet essai est à faire avant de commencer la synchro. Google exige une adresse e
    PC.
 3. Dans `backend/.env`, mets cette adresse dans `APP_URL`, sans « / » à la fin.
 4. Chez Google, dans ton client, ajoute une seconde adresse de retour : l'adresse du tunnel suivie de
-   `/api/auth/callback/google`.
+   `/api/auth/callback/google`, puis enregistre.
 5. Arrête `npm run dev` s'il tourne. Puis, dans un autre terminal que le tunnel :
 
    ```bash
    npm run db:start
    npm start
    ```
+
+Garde le PC et le tunnel allumés pendant tout l'essai. Si tu relances le tunnel, refais les étapes 3
+à 5 avec la nouvelle adresse, puis supprime l'icône sur l'iPhone et réinstalle l'app.
 
 ### Vérifier sur l'iPhone
 
@@ -125,7 +139,8 @@ choisi le service d'envoi.
 ### Après l'essai
 
 Arrête le tunnel et le serveur, puis **remets `APP_URL=http://localhost:5173`** dans `backend/.env`.
-Sinon, la connexion ne marche plus sur ton PC.
+Sinon, la connexion ne marche plus sur ton PC. Retire aussi de ton client Google l'adresse de retour du
+tunnel : cette adresse ne t'appartient plus.
 
 Pour plus tard : ce tunnel gratuit ne laisse pas passer les flux SSE, prévus pour la synchro. Il faudra
 un autre moyen pour l'essayer sur iPhone.

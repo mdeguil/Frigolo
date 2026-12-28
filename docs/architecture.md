@@ -156,7 +156,7 @@ Aujourd'hui, les seules écritures de données sont locales :
 2. Elle écrit dans SQLite, dans le navigateur, avec un identifiant généré sur l'appareil.
 3. Les écrans qui lisent cette donnée se mettent à jour. Le réseau n'intervient pas.
 
-Au lot 2, Dexie remplacera PowerSync et la synchro écrite dans le projet enverra ensuite les seuls
+Au lot 2, Dexie remplacera PowerSync. La synchro écrite dans le projet enverra ensuite les seuls
 champs changés au serveur, qui vérifiera les droits. C'est décrit dans la
 [conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md), pas encore écrit.
 
@@ -191,7 +191,9 @@ L'hébergeur n'est pas choisi. Il faudra :
 - un serveur Node allumé en permanence, avec PostgreSQL ;
 - une adresse en HTTPS, mise dans `APP_URL` et dans les adresses de retour chez Google ;
 - `NODE_ENV=production` : sans lui, Better Auth ne limite pas le nombre de tentatives ;
-- l'adresse IP du visiteur dans l'en-tête `x-forwarded-for` (une seule valeur). Sinon, la limite est
-  commune à tous, et un visiteur peut bloquer la connexion des autres. Si l'hébergeur fait autrement,
-  régler `advanced.ipAddress` dans `backend/src/features/auth/auth.ts` ;
+- l'adresse IP du visiteur dans l'en-tête `x-forwarded-for` (une seule valeur). L'hébergeur ou le
+  proxy doit le poser ou le remplacer lui-même : sinon un visiteur envoie la valeur qu'il veut et
+  contourne la limite. Sans cet en-tête, la limite est commune à tous, et un visiteur peut bloquer la
+  connexion des autres. Si l'hébergeur fait autrement, régler `advanced.ipAddress` dans
+  `backend/src/features/auth/auth.ts` ;
 - des sauvegardes automatiques de la base, quotidiennes.

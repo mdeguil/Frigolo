@@ -37,8 +37,8 @@ npm run dev
 ```
 
 L'app s'ouvre sur `http://localhost:5173`, le serveur écoute sur le port 3000. Ouvre exactement cette
-adresse (pas `127.0.0.1`), celle de `APP_URL`. Sans vrais identifiants Google, la page de connexion
-s'affiche mais la connexion n'aboutit pas.
+adresse (pas `127.0.0.1`), celle de `APP_URL`. Sans identifiants Google, mets n'importe quel texte
+dans les deux variables : la page de connexion s'affiche, mais la connexion n'aboutit pas.
 
 Après une modification de `backend/.env`, relance `npm run dev`.
 
@@ -47,7 +47,7 @@ Après une modification de `backend/.env`, relance `npm run dev`.
 | Commande | Effet |
 | --- | --- |
 | `npm run dev` | Lance l'app et le serveur en développement (sans service worker) |
-| `npm run dev -w frontend -- --host` | Lance seulement Vite, avec une option en plus |
+| `npm run dev -w frontend -- --host` | Montre l'app aux autres appareils du réseau local, pour voir l'affichage sur un téléphone. Sans serveur : pas de connexion |
 | `npm start` | Construit l'app, puis le serveur la sert avec l'API sur `http://localhost:3000` |
 | `npm run build` | Construit l'app dans `frontend/dist` |
 | `npm run check` | Lint, typecheck, tests unitaires du front et build, sans base |
@@ -63,7 +63,8 @@ Après une modification de `backend/.env`, relance `npm run dev`.
 `db:migrate`, `db:migration` et `db:reset` lisent `DATABASE_URL` dans `backend/.env`.
 
 Pour se connecter après `npm start`, mets `APP_URL=http://localhost:3000` dans `backend/.env` et ajoute
-l'adresse de retour correspondante chez Google.
+l'adresse de retour correspondante chez Google. Pour revenir à `npm run dev`, remets
+`APP_URL=http://localhost:5173`.
 
 Avant le premier `npm run e2e`, installe les navigateurs avec
 `npx playwright install chromium webkit` (sous Linux, ajoute `--with-deps`). `db:test` et `e2e`
