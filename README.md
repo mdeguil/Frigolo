@@ -21,27 +21,27 @@ Toutes les commandes se lancent à la racine.
 
 ## Installation
 
+Une seule fois :
+
 ```bash
 npm install
-cp backend/.env.example backend/.env
 ```
 
-Avec l'invite de commandes de Windows (`cmd.exe`), la seconde ligne devient
-`copy backend\.env.example backend\.env`.
-
-Si tu as déjà lancé l'ancienne version, arrête sa base Supabase dans Docker avant `npm run db:start` :
-elle utilise aussi le port 54322.
-
-Remplis les valeurs vides de `backend/.env` : le fichier explique chacune. Puis :
+Puis, avec Docker ouvert, une seule commande lance tout :
 
 ```bash
-npm run db:start
 npm run dev
 ```
 
+Elle crée `backend/.env` ou remplit ses valeurs vides, démarre la base, puis l'app et le serveur. Elle ne
+change jamais une valeur déjà remplie. La base reste allumée après `Ctrl+C` : `npm run db:stop` l'arrête.
+
+Si tu as déjà lancé l'ancienne version, arrête d'abord sa base Supabase dans Docker : elle utilise aussi
+le port 54322.
+
 L'app s'ouvre sur `http://localhost:5173`, le serveur écoute sur le port 3000. Ouvre exactement cette
-adresse (pas `127.0.0.1`), celle de `APP_URL`. Sans identifiants Google, mets n'importe quel texte
-dans les deux variables : la page de connexion s'affiche, mais la connexion n'aboutit pas.
+adresse (pas `127.0.0.1`), celle de `APP_URL`. La page de connexion s'affiche, mais la connexion
+n'aboutit qu'avec de vrais identifiants : suis [le guide Google](docs/google-login.md).
 
 Après une modification de `backend/.env`, relance `npm run dev`.
 
@@ -49,7 +49,7 @@ Après une modification de `backend/.env`, relance `npm run dev`.
 
 | Commande | Effet |
 | --- | --- |
-| `npm run dev` | Lance l'app et le serveur en développement (sans service worker) |
+| `npm run dev` | Lance tout en développement : base, serveur et app (sans service worker) |
 | `npm run dev -w frontend -- --host` | Montre l'app aux autres appareils du réseau local, pour voir l'affichage sur un téléphone. Sans serveur : pas de connexion |
 | `npm start` | Construit l'app, puis le serveur la sert avec l'API sur `http://localhost:3000` |
 | `npm run build` | Construit l'app dans `frontend/dist` |

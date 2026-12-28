@@ -69,6 +69,7 @@ backend/
     static.ts             sert l'app construite
     db/                   connexion à PostgreSQL et migrations
     features/auth/        tables et réglages de Better Auth
+  scripts/                préparation de `npm run dev` : backend/.env, puis la base
   test/                   préparation des bases de test
 ```
 
@@ -106,7 +107,8 @@ Le serveur applique aussi les migrations qui manquent à chaque démarrage, avan
 ### Configuration
 
 Tout vient de variables d'environnement, listées dans `backend/.env.example`. En local, elles sont dans
-`backend/.env`, jamais commité. Après une modification de ce fichier, relancer `npm run dev`.
+`backend/.env`, jamais commité. `npm run dev` crée ce fichier ou remplit ses valeurs vides
+(`backend/scripts/`), sans toucher aux autres. Après une modification, le relancer.
 
 ## Comptes
 

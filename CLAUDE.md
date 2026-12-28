@@ -9,7 +9,7 @@ pas encore de fonctionnalité métier. PowerSync reste en place jusqu'au lot 2.
 
 | Commande | Effet |
 | --- | --- |
-| `npm run dev` | App (`http://localhost:5173`) et serveur (port 3000). Demande `db:start` et `backend/.env` |
+| `npm run dev` | Lance tout : `backend/.env` complété, base, serveur (port 3000), app (`http://localhost:5173`). Demande Docker |
 | `npm start` | Construit l'app et la sert avec l'API sur `http://localhost:3000` |
 | `npm run check` | Lint, typecheck, tests unitaires du front et build, sans base |
 | `npm run lint:fix` | Corrige le lint et le formatage |
