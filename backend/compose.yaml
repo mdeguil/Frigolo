@@ -1,0 +1,22 @@
+# PostgreSQL pour le développement et les tests.
+name: frigolo
+
+services:
+  db:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:54322:5432"
+    environment:
+      POSTGRES_DB: frigolo
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      # Par TCP : pendant sa préparation, la base ne répond que sur sa prise locale.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "frigolo"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  data:

@@ -14,7 +14,7 @@
     "dev": "npm run dev -w frontend --",
     "build": "npm run build -w frontend --",
     "preview": "npm run preview -w frontend --",
-    "typecheck": "npm run typecheck -w frontend --",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "test": "npm run test -w frontend --",
@@ -24,7 +24,6 @@
     "db:start": "npm run db:start -w backend --",
     "db:stop": "npm run db:stop -w backend --",
     "db:reset": "npm run db:reset -w backend --",
-    "db:migration": "npm run db:migration -w backend --",
     "db:test": "npm run db:test -w backend --",
     "prepare": "lefthook install"
   },
