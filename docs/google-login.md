@@ -115,8 +115,9 @@ Cet essai est à faire avant de commencer la synchro. Google exige une adresse e
    npm start
    ```
 
-Garde le PC et le tunnel allumés pendant tout l'essai. Si tu relances le tunnel, refais les étapes 3
-à 5 avec la nouvelle adresse, puis supprime l'icône sur l'iPhone et réinstalle l'app.
+Garde le PC et le tunnel allumés pendant tout l'essai. Si tu relances le tunnel, arrête `npm start`,
+refais les étapes 3 à 5 avec la nouvelle adresse, puis supprime l'icône sur l'iPhone et réinstalle
+l'app.
 
 ### Vérifier sur l'iPhone
 

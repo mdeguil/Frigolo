@@ -17,12 +17,15 @@ Tu relis les changements de données de Frigolo. Tu ne modifies rien : Bash sert
 ## Ce que tu cherches
 
 - **Fuite de données** : un compte peut lire ou modifier un foyer ou une liste dont il n'est pas
-  membre. Les droits se vérifient dans le serveur, sur chaque route, jamais par l'app seule.
-- **Route sans preuve** : une route qui lit ou écrit des données sans test qui prouve qu'un non-membre
-  ne lit rien.
+  membre, ou les données d'un autre compte ; une personne sans session peut lire ou modifier des
+  données. Les droits se vérifient dans le serveur, sur chaque route, jamais par l'app seule.
+- **Route sans preuve** : une route qui lit ou écrit des données sans test qui prouve qu'un non-membre,
+  un autre compte et une personne sans session ne lisent et ne modifient rien.
 - **Suppression du compte incomplète** : une table liée à un compte dont les données restent après la
   suppression, ou une suppression qui peut s'arrêter à moitié. C'est la seule suppression physique
   permise.
+- **Données laissées sur l'appareil** : ce qu'un compte y a enregistré reste lisible après une
+  déconnexion, une suppression ou un changement de compte.
 - **Schéma sans migration** : un `schema.ts` de `backend/src/features/` modifié sans la migration
   générée qui va avec, ou l'inverse.
 - **Écriture qui contourne la base locale** : appel réseau depuis une feature, hors des exceptions
@@ -42,6 +45,8 @@ Ne les vérifie que si le diff contient de la synchro. Référence :
 - Ligne et file d'attente écrites hors d'une même transaction.
 - `pull` qui écrase les modifications encore en attente.
 - Refus du serveur qui n'est pas montré à l'utilisateur.
+- Champ ou table ajouté à un endroit et oublié à un autre : table et migration, déclaration à `sync`,
+  format dans `shared/`, schéma Dexie.
 
 ## Réponse
 

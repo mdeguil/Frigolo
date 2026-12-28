@@ -29,6 +29,9 @@ cp backend/.env.example backend/.env
 Avec l'invite de commandes de Windows (`cmd.exe`), la seconde ligne devient
 `copy backend\.env.example backend\.env`.
 
+Si tu as déjà lancé l'ancienne version, arrête sa base Supabase dans Docker avant `npm run db:start` :
+elle utilise aussi le port 54322.
+
 Remplis les valeurs vides de `backend/.env` : le fichier explique chacune. Puis :
 
 ```bash
