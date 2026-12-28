@@ -25,6 +25,22 @@ describe('readConfig', () => {
     );
   });
 
+  test('ne garde de l’adresse que l’origine', () => {
+    expect(readConfig({ ...valid, APP_URL: 'https://frigolo.example/' }).appUrl).toBe(
+      'https://frigolo.example',
+    );
+  });
+
+  test.each([
+    'https://example.com/app',
+    'https://example.com/?page=1',
+    'https://example.com/#liste',
+  ])('refuse %s, l’app étant servie à la racine', (APP_URL) => {
+    expect(() => readConfig({ ...valid, APP_URL })).toThrow(
+      /APP_URL : adresse sans chemin, paramètre ni ancre attendue/,
+    );
+  });
+
   test('refuse un secret trop court', () => {
     expect(() => readConfig({ ...valid, BETTER_AUTH_SECRET: 'court' })).toThrow(
       /BETTER_AUTH_SECRET/,

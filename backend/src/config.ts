@@ -2,10 +2,19 @@ import { z } from 'zod';
 
 const schema = z.object({
   DATABASE_URL: z.string('valeur manquante').min(1, 'valeur manquante'),
-  APP_URL: z.url({
-    protocol: /^https?$/,
-    error: (issue) => (issue.input ? 'adresse http ou https attendue' : 'valeur manquante'),
-  }),
+  APP_URL: z
+    .url({
+      protocol: /^https?$/,
+      error: (issue) => (issue.input ? 'adresse http ou https attendue' : 'valeur manquante'),
+    })
+    // L'app est servie à la racine : seule l'origine compte, sans « / » final.
+    .transform((value, context) => {
+      const url = new URL(value);
+      if (url.pathname !== '/' || url.search || url.hash) {
+        context.addIssue('adresse sans chemin, paramètre ni ancre attendue');
+      }
+      return url.origin;
+    }),
   BETTER_AUTH_SECRET: z.string('valeur manquante').min(32, 'au moins 32 caractères attendus'),
   GOOGLE_CLIENT_ID: z.string('valeur manquante').min(1, 'valeur manquante'),
   GOOGLE_CLIENT_SECRET: z.string('valeur manquante').min(1, 'valeur manquante'),

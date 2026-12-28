@@ -15,7 +15,8 @@ export function authOptions(config: AuthConfig, db: Database) {
   return {
     baseURL: config.appUrl,
     secret: config.authSecret,
-    database: drizzleAdapter(db, { provider: 'pg', schema }),
+    // En une transaction : un compte est supprimé en entier, ou pas du tout.
+    database: drizzleAdapter(db, { provider: 'pg', schema, transaction: true }),
     socialProviders: {
       google: { clientId: config.googleClientId, clientSecret: config.googleClientSecret },
     },

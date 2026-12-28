@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, test } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { afterAll, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../test/global-setup.ts';
 import { createApp } from './app.ts';
 import { createDatabase } from './db/client.ts';
@@ -39,6 +40,23 @@ describe('createApp', () => {
       body: '{}',
     });
     expect(write.status).toBe(200);
+  });
+
+  test.each(['sign-in', 'sign-up'])('refuse %s par mot de passe', async (action) => {
+    // Better Auth signale ces refus attendus : ils ne doivent pas remplir la sortie des tests.
+    const silenced = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const email = `${action}@frigolo.test`;
+
+    const response = await app.request(`/api/auth/${action}/email`, {
+      method: 'POST',
+      headers: { origin: config.appUrl, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Ana', email, password: 'un-mot-de-passe-solide' }),
+    });
+
+    silenced.mockRestore();
+    expect(response.status).toBe(400);
+    const { rows } = await online.db.execute(sql`select id from "user" where email = ${email}`);
+    expect(rows).toEqual([]);
   });
 
   test("une route d'API inconnue répond en JSON", async () => {

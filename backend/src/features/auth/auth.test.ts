@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { testUtils } from 'better-auth/plugins';
-import { count, eq } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, test } from 'vitest';
+import { count, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../../test/global-setup.ts';
 import { createDatabase } from '../../db/client.ts';
 import { authOptions } from './index.ts';
@@ -147,10 +147,28 @@ describe('session', () => {
       .set({ expiresAt: daysFromNow(80) })
       .where(eq(session.userId, user.id));
 
-    await getSession(headers);
+    const response = await get('/get-session', headers);
 
     const [row] = await db.select().from(session).where(eq(session.userId, user.id));
     expect(row?.expiresAt.getTime()).toBeGreaterThan(daysFromNow(89.9).getTime());
+    // Le vrai cookie renvoyé : celui de `testUtils` complète lui-même les valeurs absentes.
+    const cookie = response.headers
+      .getSetCookie()
+      .find((value) => value.startsWith('better-auth.session_token='));
+    const attributes = cookie?.split('; ');
+    expect(attributes).toEqual(
+      expect.arrayContaining(['Max-Age=7776000', 'HttpOnly', 'SameSite=Lax']),
+    );
+  });
+
+  test('ne prolonge pas une session prolongée depuis moins d’un jour', async () => {
+    const expiresAt = daysFromNow(89.5);
+    await db.update(session).set({ expiresAt }).where(eq(session.userId, user.id));
+
+    await getSession(headers);
+
+    const [row] = await db.select().from(session).where(eq(session.userId, user.id));
+    expect(row?.expiresAt).toEqual(expiresAt);
   });
 
   test('protège le cookie, et le réserve à HTTPS quand l’adresse est en HTTPS', async () => {
@@ -202,6 +220,22 @@ describe('compte', () => {
     expect(await countRows(user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
     expect((await deleteUser(headers)).status).toBe(200);
     expect(await countRows(user.id)).toEqual({ users: 0, sessions: 0, accounts: 0 });
+  });
+
+  test('ne supprime rien quand la suppression échoue en route', async () => {
+    // Une table qui retient la ligne du compte : sa suppression échoue dans PostgreSQL.
+    await db.execute(sql`create table deletion_blocker (user_id uuid references "user" (id))`);
+    try {
+      await db.execute(sql`insert into deletion_blocker values (${user.id})`);
+
+      // L'erreur attendue est affichée même avec le journal coupé.
+      const silenced = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect((await deleteUser(headers)).status).toBe(500);
+      silenced.mockRestore();
+      expect(await countRows(user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
+    } finally {
+      await db.execute(sql`drop table deletion_blocker`);
+    }
   });
 
   test('demande une connexion récente pour supprimer le compte', async () => {
