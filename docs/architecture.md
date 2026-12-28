@@ -79,6 +79,8 @@ backend/
 | autre `/api/*` | 404 |
 | le reste | l'app construite (`frontend/dist`), si elle existe |
 
+Une requête de plus de 64 Ko vers `/api/` est refusée avec un statut 413, avant toute route.
+
 En développement, Vite sert l'app sur le port 5173 et transmet `/api/` au serveur, port 3000. En
 production, le serveur sert les deux : une seule adresse, donc pas de réglage CORS.
 

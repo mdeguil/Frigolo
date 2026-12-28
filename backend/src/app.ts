@@ -1,8 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { Database } from './db/client.ts';
 import type { Auth } from './features/auth/index.ts';
 import { serveApp } from './static.ts';
+
+const MAX_BODY_SIZE = 64 * 1024;
 
 interface AppOptions {
   db: Database;
@@ -13,6 +16,15 @@ interface AppOptions {
 
 export function createApp({ db, auth, appRoot }: AppOptions): Hono {
   const app = new Hono();
+
+  // Avant les routes : sans limite, une seule requête anonyme peut remplir la mémoire et le journal.
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: MAX_BODY_SIZE,
+      onError: (context) => context.json({ error: 'payload-too-large' }, 413),
+    }),
+  );
 
   app.get('/api/health', async (context) => {
     try {

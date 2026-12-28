@@ -1,8 +1,9 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { serve } from '@hono/node-server';
 import { sql } from 'drizzle-orm';
-import { afterAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../test/global-setup.ts';
 import { createApp } from './app.ts';
 import { createDatabase } from './db/client.ts';
@@ -65,6 +66,51 @@ describe('createApp', () => {
   test("une route d'API inconnue répond en JSON", async () => {
     const response = await app.request('/api/nope');
     expect([response.status, await response.json()]).toEqual([404, { error: 'not-found' }]);
+  });
+
+  describe('taille des requêtes', () => {
+    // Un vrai serveur : c'est lui qui voit la différence entre une taille annoncée et des morceaux.
+    let server: ReturnType<typeof serve>;
+    let signInUrl: string;
+
+    beforeAll(async () => {
+      const port = await new Promise<number>((resolve) => {
+        server = serve({ fetch: app.fetch, port: 0 }, (info) => resolve(info.port));
+      });
+      signInUrl = `http://localhost:${port}/api/auth/sign-in/social`;
+    });
+
+    afterAll(async () => {
+      await new Promise((resolve) => server.close(resolve));
+    });
+
+    describe.each([
+      ['une taille annoncée', (text: string) => text],
+      // Un flux n'a pas de taille connue : il part par morceaux, sans `Content-Length`.
+      ['un envoi par morceaux', (text: string) => new Blob([text]).stream()],
+    ])('avec %s', (_, toBody) => {
+      const signIn = (callbackURL: string) =>
+        fetch(signInUrl, {
+          method: 'POST',
+          headers: { origin: config.appUrl, 'content-type': 'application/json' },
+          body: toBody(JSON.stringify({ provider: 'google', callbackURL })),
+          duplex: 'half',
+        });
+
+      test('refuse plus de 64 Ko', async () => {
+        const response = await signIn(`/${'a'.repeat(64 * 1024)}`);
+        expect([response.status, await response.json()]).toEqual([
+          413,
+          { error: 'payload-too-large' },
+        ]);
+      });
+
+      test('laisse passer une connexion normale', async () => {
+        const response = await signIn('/account');
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ redirect: true });
+      });
+    });
   });
 
   test("avec l'app construite, sert l'app et garde l'API", async () => {
