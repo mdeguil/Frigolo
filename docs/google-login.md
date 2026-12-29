@@ -60,23 +60,16 @@ Il faut d'abord Docker lancé et le projet installé : voir les
 **Le secret ne se colle jamais dans une discussion, une issue ni un commit.** Sa seule place est
 `backend/.env`, que Git ignore.
 
-1. Si le fichier n'existe pas, copie `backend/.env.example` en `backend/.env`.
-2. Remplis :
+1. Lance `npm run dev` une première fois : il crée `backend/.env` et remplit tout, sauf Google.
+2. Ouvre `backend/.env` et remplace les deux valeurs `a-configurer` :
 
    | Variable | Valeur |
    | --- | --- |
-   | `APP_URL` | `http://localhost:5173` |
-   | `BETTER_AUTH_SECRET` | Le résultat de la commande ci-dessous |
    | `GOOGLE_CLIENT_ID` | Le **Client ID** |
    | `GOOGLE_CLIENT_SECRET` | Le **Client secret** |
 
-   Laisse `DATABASE_URL` tel quel. Pour créer `BETTER_AUTH_SECRET` :
-
-   ```bash
-   node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
-   ```
-
-3. Lance `npm run db:start`, puis `npm run dev` (relance-le s'il tournait déjà).
+   Laisse les autres valeurs telles quelles.
+3. Arrête `npm run dev` avec `Ctrl+C`, puis relance-le.
 4. Ouvre `http://localhost:5173` et clique sur « Continuer avec Google ».
 
 ### Si ça ne marche pas
