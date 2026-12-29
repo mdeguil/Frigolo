@@ -1,10 +1,12 @@
+import { EXPECTED_ACCOUNT_HEADER } from '@frigolo/shared';
 import { z } from 'zod';
 import { authClient } from './auth-client';
 import {
   closeLocalDatabase,
-  deleteLocalDatabase,
   deleteOtherLocalDatabases,
-  getLocalDatabase,
+  eraseLocalDatabase,
+  getDatabaseKey,
+  NO_LIMIT,
   openLocalDatabase,
 } from './local-database';
 
@@ -26,10 +28,18 @@ interface SessionAnswer {
   isOvertaken: () => boolean;
 }
 
+type SessionStatus = 'unknown' | 'active' | 'expired';
+
 export type AccountState =
   | { status: 'checking' } // aucun compte sur l'appareil, réponse du serveur attendue
   | { status: 'signed-out' }
-  | { status: 'signed-in'; account: Account; session: 'unknown' | 'active' | 'expired' }
+  | {
+      status: 'signed-in';
+      account: Account;
+      session: SessionStatus;
+      /** Change quand la base est rouverte : les écrans se remontent pour lire la nouvelle. */
+      databaseKey: number;
+    }
   // La session est celle de `next`, mais des modifications de `account` attendent encore.
   // `pendingCount` vaut `null` quand la file est illisible : elle n'est peut-être pas vide.
   | { status: 'switching'; account: Account; next: Account; pendingCount: number | null };
@@ -44,8 +54,6 @@ export type DeletionResult =
 const STORAGE_KEY = 'frigolo.account';
 // Un nouvel UUID à chaque départ ou changement de compte, lisible par tous les onglets.
 const DEPARTURES_KEY = 'frigolo.departures';
-// Un autre onglet, ou le navigateur, peut bloquer la base.
-const DATABASE_TIMEOUT = 2_000;
 
 let state: AccountState = initialState();
 // Les départs connus de cet onglet, même quand le stockage est bloqué.
@@ -111,9 +119,18 @@ export async function signOut(): Promise<'signed-out' | 'unreachable'> {
   return 'signed-out';
 }
 
-/** Abandonne les modifications de l'ancien compte et passe au nouveau. */
-export async function confirmAccountSwitch(): Promise<void> {
-  if (state.status === 'switching') await switchAccount(state.account, state.next);
+/**
+ * Abandonne les modifications affichées de l'ancien compte et passe au nouveau. Si la file a grandi, ou si
+ * la session n'est plus celle du nouveau compte, l'état le montre et rien n'est effacé.
+ */
+export async function confirmAccountSwitch(): Promise<'done' | 'unreachable'> {
+  if (state.status !== 'switching') return 'done';
+  const { next, pendingCount } = state;
+  const answer = await askSession();
+  if (answer.session === undefined) return 'unreachable';
+  const isStillNext = answer.session?.user.id === next.id;
+  await showSession(answer, isStillNext ? (pendingCount ?? NO_LIMIT) : 0);
+  return 'done';
 }
 
 /**
@@ -127,17 +144,27 @@ export async function deleteAccount(accountId: string): Promise<DeletionResult> 
   }
   if (session === undefined) return 'unreachable';
   if (session === null) return 'recent-sign-in-required';
+  if (session.user.id !== accountId) return 'account-changed';
 
-  const result = (await requestDeletion()) ?? (await checkDeletion(accountId));
+  const answer = await requestDeletion(accountId);
+  // Le compte connecté n'est plus celui qui est affiché.
+  if (answer === 'account-changed') await refreshAccount();
+  const result = answer ?? (await checkDeletion(accountId));
   // Si un autre compte s'est connecté pendant la suppression, il reste.
   if (result === 'deleted' && knownAccount()?.id === accountId) await forgetAccount();
   return result;
 }
 
 /** `undefined` : pas de réponse lisible, le compte est peut-être supprimé. */
-async function requestDeletion(): Promise<'deleted' | 'recent-sign-in-required' | undefined> {
+async function requestDeletion(
+  accountId: string,
+): Promise<'deleted' | 'recent-sign-in-required' | 'account-changed' | undefined> {
   try {
-    const { data, error } = await authClient.deleteUser();
+    // Le cookie a pu changer depuis la relecture : le serveur vérifie que c'est bien ce compte.
+    const { data, error } = await authClient.deleteUser({
+      fetchOptions: { headers: { [EXPECTED_ACCOUNT_HEADER]: accountId } },
+    });
+    if (error?.status === 409) return 'account-changed';
     // Connexion de plus d'un jour, ou session expirée : il faut se reconnecter.
     if (error?.code === 'SESSION_EXPIRED' || error?.status === 401) {
       return 'recent-sign-in-required';
@@ -154,16 +181,14 @@ async function checkDeletion(accountId: string): Promise<DeletionResult> {
   if (answer.session === undefined) return 'unconfirmed';
   if (answer.session === null) return 'deleted';
   if (answer.session.user.id === accountId) return 'unreachable';
-  if (!answer.isOutdated()) await showSession(answer);
+  await showSession(answer);
   return 'account-changed';
 }
 
 /** Lit la session et met l'état à jour. `'outdated'` : le compte a changé entre-temps, rien n'est fait. */
 async function checkSession(): Promise<Session | undefined | 'outdated'> {
   const answer = await askSession();
-  if (answer.isOutdated()) return 'outdated';
-  await showSession(answer);
-  return answer.session;
+  return (await showSession(answer)) ? answer.session : 'outdated';
 }
 
 async function askSession(): Promise<SessionAnswer> {
@@ -190,28 +215,29 @@ async function fetchSession(): Promise<Session | undefined> {
   }
 }
 
-async function showSession({ session, isOutdated, isOvertaken }: SessionAnswer): Promise<void> {
-  if (isOvertaken()) return;
+/**
+ * `false` : la réponse ne vaut plus, rien n'est fait. `acceptedLoss` : les modifications en attente que la
+ * personne accepte de perdre si le compte change.
+ */
+async function showSession(answer: SessionAnswer, acceptedLoss = 0): Promise<boolean> {
+  if (answer.isOutdated() || answer.isOvertaken()) return false;
+  reopenDatabase();
+  const { session } = answer;
   const known = knownAccount();
   if (!session) {
     if (!known) setState({ status: 'signed-out' });
     // Sans réponse lisible, rien ne change : personne n'est déconnecté par une panne.
-    if (known && session === null) {
-      setState({ status: 'signed-in', account: known, session: 'expired' });
-    }
-    return;
+    if (known && session === null) setState(signedIn(known, 'expired'));
+    return true;
   }
   if (known && known.id !== session.user.id) {
-    const pendingCount = await countPendingChanges();
-    if (isOutdated() || isOvertaken()) return;
-    if (pendingCount === 0) await switchAccount(known, session.user);
-    else setState({ status: 'switching', account: known, next: session.user, pendingCount });
-    return;
+    return switchAccount(known, session.user, acceptedLoss, answer);
   }
-  // Un compte déjà connu a sa base : la rouvrir ici la ferait renaître si un autre onglet l'efface.
   if (!known) openLocalDatabase(session.user.id);
-  writeAccount(session.user);
-  setState({ status: 'signed-in', account: session.user, session: 'active' });
+  // Un compte connu mais absent du stockage vient d'en être retiré par un autre onglet.
+  if (!known || isStored(known)) writeAccount(session.user);
+  setState(signedIn(session.user, 'active'));
+  return true;
 }
 
 /** Suit le compte écrit par un autre onglet, sans rien écrire : les onglets se répondraient en boucle. */
@@ -224,14 +250,31 @@ function followStoredAccount(): void {
   } else if (account.id !== knownAccount()?.id) {
     departures += 1;
     openLocalDatabase(account.id);
-    setState({ status: 'signed-in', account, session: 'unknown' });
+    setState(signedIn(account, 'unknown'));
     void refreshAccount();
+  } else {
+    reopenDatabase();
   }
+}
+
+/**
+ * Rouvre la base du compte affiché si un autre onglet l'a fermée, ou si elle n'a pas pu s'ouvrir. Un départ
+ * retire le compte du stockage avant d'effacer la base : elle ne peut pas renaître ici.
+ */
+function reopenDatabase(): void {
+  const known = knownAccount();
+  if (!known || !isStored(known)) return;
+  openLocalDatabase(known.id);
+  if (state.status === 'signed-in') setState(signedIn(known, state.session));
 }
 
 /** Le compte dont la base est sur l'appareil. */
 function knownAccount(): Account | undefined {
   return state.status === 'signed-in' || state.status === 'switching' ? state.account : undefined;
+}
+
+function signedIn(account: Account, session: SessionStatus): AccountState {
+  return { status: 'signed-in', account, session, databaseKey: getDatabaseKey() };
 }
 
 function forgetAccount(): Promise<void> {
@@ -244,35 +287,34 @@ async function leaveAccount(): Promise<void> {
   // Le compte part avant sa base : les autres onglets la ferment, et recharger la page ne le ramène pas.
   writeDeparture();
   removeItem(STORAGE_KEY);
-  const departuresBefore = readDepartures();
-  if (account) await waitForDatabase(() => deleteLocalDatabase(account.id));
-  // Si un autre compte est arrivé d'un autre onglet pendant l'effacement, il reste.
-  if (readDepartures() === departuresBefore) setState({ status: 'signed-out' });
+  if (account) await eraseLocalDatabase(account.id, NO_LIMIT);
+  // Si un compte est arrivé d'un autre onglet pendant l'effacement, il reste.
+  if (readAccount()) return;
+  // Un effacement abandonné laisse la base ouverte.
+  closeLocalDatabase();
+  setState({ status: 'signed-out' });
 }
 
-async function switchAccount(previous: Account, next: Account): Promise<void> {
-  writeDeparture();
-  writeAccount(next);
-  openLocalDatabase(next.id);
-  setState({ status: 'signed-in', account: next, session: 'active' });
-  await waitForDatabase(() => deleteLocalDatabase(previous.id));
-}
-
-/** `null` : file illisible. */
-async function countPendingChanges(): Promise<number | null> {
-  return (await waitForDatabase(() => getLocalDatabase().outbox.count())) ?? null;
-}
-
-/** `undefined` : échec, ou pas de réponse à temps. Une base qui reste part au prochain démarrage. */
-async function waitForDatabase<T>(work: () => Promise<T>): Promise<T | undefined> {
-  const timeout = new Promise<undefined>((resolve) => {
-    setTimeout(resolve, DATABASE_TIMEOUT);
+/** Passe au compte `next`, ou demande quoi faire si la file contient plus que `acceptedLoss`. */
+async function switchAccount(
+  previous: Account,
+  next: Account,
+  acceptedLoss: number,
+  { isOutdated, isOvertaken }: SessionAnswer,
+): Promise<boolean> {
+  const erasure = await eraseLocalDatabase(previous.id, acceptedLoss, () => {
+    if (isOutdated() || isOvertaken()) return false;
+    writeDeparture();
+    writeAccount(next);
+    openLocalDatabase(next.id);
+    setState(signedIn(next, 'active'));
+    return true;
   });
-  try {
-    return await Promise.race([work(), timeout]);
-  } catch {
-    return undefined;
-  }
+  if (erasure.erased) return true;
+  if (isOutdated() || isOvertaken()) return false;
+  const { pendingCount } = erasure;
+  setState({ status: 'switching', account: previous, next, pendingCount });
+  return true;
 }
 
 function setState(next: AccountState): void {
@@ -287,22 +329,31 @@ function initialState(): AccountState {
   const account = parseAccount(stored);
   if (account) {
     openLocalDatabase(account.id);
-    void waitForDatabase(() => deleteOtherLocalDatabases(account.id));
-    return { status: 'signed-in', account, session: 'unknown' };
+    cleanUp();
+    return signedIn(account, 'unknown');
   }
   if (stored !== null) {
-    // Une valeur illisible n'est pas un départ : la base du compte reste, avec sa file.
+    // Une valeur illisible n'est pas un départ : la base reste, et son compte la retrouve s'il se
+    // reconnecte. Si c'est un autre compte, elle part au démarrage suivant.
     removeItem(STORAGE_KEY);
     removeItem(DEPARTURES_KEY);
   } else if (readItem(DEPARTURES_KEY) !== null) {
-    // L'effacement a pu ne pas finir avant la fermeture de la page.
-    void waitForDatabase(() => deleteOtherLocalDatabases(null));
+    cleanUp();
   }
   return { status: 'checking' };
 }
 
+/** Efface les bases restées d'un départ précédent, dont l'effacement n'a pas fini à temps. */
+function cleanUp(): void {
+  deleteOtherLocalDatabases(() => readAccount()?.id).catch(() => {});
+}
+
 function readAccount(): Account | undefined {
   return parseAccount(readItem(STORAGE_KEY));
+}
+
+function isStored(account: Account): boolean {
+  return readAccount()?.id === account.id;
 }
 
 function parseAccount(stored: string | null): Account | undefined {

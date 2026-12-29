@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -14,7 +14,7 @@ const ana = { id: '1', name: 'Ana', email: 'ana@example.com' };
 const ben = { id: '2', name: 'Ben', email: 'ben@example.com' };
 
 beforeEach(() => {
-  vi.mocked(confirmAccountSwitch).mockReset().mockResolvedValue();
+  vi.mocked(confirmAccountSwitch).mockReset().mockResolvedValue('done');
   vi.mocked(signInWithGoogle).mockReset().mockResolvedValue('redirecting');
 });
 
@@ -73,4 +73,23 @@ test('abandonne les modifications sur demande', async () => {
 
   expect(confirmAccountSwitch).toHaveBeenCalledOnce();
   expect(signInWithGoogle).not.toHaveBeenCalled();
+});
+
+test('attend la réponse avant de proposer autre chose, puis explique qu’il faut du réseau', async () => {
+  let finish = (_result: 'unreachable') => {};
+  vi.mocked(confirmAccountSwitch).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  renderPage(2);
+  const abandon = button('Les abandonner et continuer avec Ben');
+
+  await userEvent.click(abandon);
+  expect(abandon.disabled).toBe(true);
+  expect(button("Revenir au compte d'Ana").disabled).toBe(true);
+
+  await act(async () => finish('unreachable'));
+  expect(screen.getByText(/Il faut du réseau/)).toBeTruthy();
+  expect(abandon.disabled).toBe(false);
 });

@@ -1,15 +1,19 @@
 import 'fake-indexeddb/auto';
 import { Dexie } from 'dexie';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   closeLocalDatabase,
-  deleteLocalDatabase,
   deleteOtherLocalDatabases,
+  eraseLocalDatabase,
+  getDatabaseKey,
   getLocalDatabase,
+  NO_LIMIT,
   openLocalDatabase,
 } from './local-database';
+import { recordChange } from './record-change';
 
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   closeLocalDatabase();
   const names = await Dexie.getDatabaseNames();
@@ -62,7 +66,7 @@ test('un onglet qui efface la base ne la voit pas renaître', async () => {
   const other = await openInAnotherTab('ana');
   openLocalDatabase('ana');
 
-  await deleteLocalDatabase('ana');
+  await eraseLocalDatabase('ana', NO_LIMIT);
 
   await expect(other.lists.count()).rejects.toThrow(
     expect.objectContaining({ name: 'DatabaseClosedError' }),
@@ -82,18 +86,21 @@ test('une base impossible à ouvrir ne casse que ses lectures', async () => {
 
   expect(open).toHaveBeenCalledOnce();
   await expect(database.lists.count()).rejects.toThrow('Accès refusé');
+
+  // Redemander la base la rouvre.
+  open.mockRestore();
+  expect(await openLocalDatabase('ana').lists.count()).toBe(0);
 });
 
-test('la base ouverte pendant l’effacement des autres reste', async () => {
-  // La liste des bases peut arriver après une connexion.
-  vi.spyOn(indexedDB, 'databases').mockImplementation(async () => {
-    await openLocalDatabase('ana').open();
-    return [{ name: 'frigolo-ana' }];
-  });
+test('la clé change avec chaque base ouverte', () => {
+  openLocalDatabase('ana');
+  const first = getDatabaseKey();
+  openLocalDatabase('ana');
+  expect(getDatabaseKey()).toBe(first);
 
-  await deleteOtherLocalDatabases(null);
-
-  expect(await getLocalDatabase().lists.count()).toBe(0);
+  closeLocalDatabase();
+  openLocalDatabase('ana');
+  expect(getDatabaseKey()).not.toBe(first);
 });
 
 test('seules les bases des autres comptes sont effacées', async () => {
@@ -104,9 +111,155 @@ test('seules les bases des autres comptes sont effacées', async () => {
     database.close();
   }
 
-  await deleteOtherLocalDatabases('ana');
+  await deleteOtherLocalDatabases(() => 'ana');
   expect((await Dexie.getDatabaseNames()).sort()).toEqual(['autre', 'frigolo-ana', 'frigolo.db']);
 
-  await deleteOtherLocalDatabases(null);
+  await deleteOtherLocalDatabases(() => undefined);
   expect((await Dexie.getDatabaseNames()).sort()).toEqual(['autre', 'frigolo.db']);
+});
+
+describe('effacer la base du compte', () => {
+  const create = () =>
+    recordChange({
+      table: 'lists',
+      rowId: crypto.randomUUID(),
+      op: 'create',
+      fields: { name: 'Courses', createdAt: '2026-12-29T10:00:00.000Z' },
+    });
+
+  const closed = expect.objectContaining({ name: 'DatabaseClosedError' });
+
+  /** Retient le comptage de la file jusqu'à `release`. */
+  function holdCount() {
+    const { outbox } = getLocalDatabase();
+    const actual = outbox.count();
+    let release = () => {};
+    const count = vi.spyOn(outbox, 'count').mockReturnValue(
+      new Dexie.Promise<number>((resolve) => {
+        release = () => resolve(actual);
+      }) as ReturnType<typeof outbox.count>,
+    );
+    return { started: () => vi.waitFor(() => expect(count).toHaveBeenCalled()), release };
+  }
+
+  test.each([
+    { pending: 0, accepted: 0 },
+    { pending: 2, accepted: 2 },
+    { pending: 2, accepted: NO_LIMIT },
+  ])('$pending en attente, $accepted acceptées : effacée', async ({ pending, accepted }) => {
+    openLocalDatabase('ana');
+    for (let index = 0; index < pending; index += 1) await create();
+
+    expect(await eraseLocalDatabase('ana', accepted)).toEqual({ erased: true });
+
+    expect(await Dexie.getDatabaseNames()).toEqual([]);
+  });
+
+  test('une modification de plus que prévu : rien n’est effacé', async () => {
+    const { outbox } = openLocalDatabase('ana');
+    await create();
+    await create();
+    const leave = vi.fn(() => true);
+
+    expect(await eraseLocalDatabase('ana', 1, leave)).toEqual({ erased: false, pendingCount: 2 });
+
+    expect(leave).not.toHaveBeenCalled();
+    expect(await outbox.count()).toBe(2);
+  });
+
+  test('le dernier contrôle peut y renoncer', async () => {
+    const { outbox } = openLocalDatabase('ana');
+
+    expect(await eraseLocalDatabase('ana', 0, () => false)).toMatchObject({ erased: false });
+
+    expect(await outbox.count()).toBe(0);
+  });
+
+  test('une écriture demandée pendant le comptage échoue au lieu de se perdre', async () => {
+    openLocalDatabase('ana');
+    const { release, started } = holdCount();
+    const erasure = eraseLocalDatabase('ana', 0);
+    await started();
+
+    const written = expect(create()).rejects.toThrow(closed);
+    release();
+
+    expect(await erasure).toEqual({ erased: true });
+    await written;
+    expect(await Dexie.getDatabaseNames()).toEqual([]);
+  });
+
+  test('même chose pour l’écriture d’un autre onglet', async () => {
+    openLocalDatabase('ana');
+    const { release, started } = holdCount();
+    const other = await openInAnotherTab('ana');
+    const otherTab = await import('./record-change');
+    await other.lists.count();
+    const erasure = eraseLocalDatabase('ana', 0);
+    await started();
+
+    const written = expect(
+      otherTab.recordChange({
+        table: 'lists',
+        rowId: crypto.randomUUID(),
+        op: 'create',
+        fields: { name: 'Courses', createdAt: '2026-12-29T10:00:00.000Z' },
+      }),
+    ).rejects.toThrow(closed);
+    release();
+
+    expect(await erasure).toEqual({ erased: true });
+    await written;
+    expect(await Dexie.getDatabaseNames()).toEqual([]);
+  });
+
+  test('une écriture demandée pendant un effacement refusé est enregistrée', async () => {
+    const { lists } = openLocalDatabase('ana');
+    await create();
+    const { release, started } = holdCount();
+    const erasure = eraseLocalDatabase('ana', 0);
+    await started();
+
+    const written = create();
+    release();
+
+    expect(await erasure).toEqual({ erased: false, pendingCount: 1 });
+    await written;
+    expect(await lists.count()).toBe(2);
+  });
+
+  test('une file muette pendant 2 secondes ne passe pas pour vide', async () => {
+    await openLocalDatabase('ana').open();
+    holdCount();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const erasure = eraseLocalDatabase('ana', 0);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(await erasure).toEqual({ erased: false, pendingCount: null });
+    expect(await Dexie.getDatabaseNames()).toEqual(['frigolo-ana']);
+  });
+
+  test('une écriture bloquée ailleurs : abandonné après 2 secondes, même si elle finit', async () => {
+    const { outbox } = openLocalDatabase('ana');
+    await outbox.count();
+    let finish = () => {};
+    const writing = navigator.locks.request(
+      'frigolo-ana',
+      { mode: 'shared' },
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const erasure = eraseLocalDatabase('ana', 0);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await erasure).toEqual({ erased: false, pendingCount: null });
+
+    finish();
+    await writing;
+    expect(await outbox.count()).toBe(0);
+  });
 });

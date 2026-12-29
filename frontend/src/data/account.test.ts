@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { EXPECTED_ACCOUNT_HEADER } from '@frigolo/shared';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -13,6 +14,11 @@ const ben = {
   id: 'b1f0a7de-3c55-4c0e-8a39-6f1f7a0c9e24',
   name: 'Ben',
   email: 'ben@example.com',
+};
+const chloe = {
+  id: 'c7d2e5b8-1f64-4b0a-9c3e-5a8d2f6b7e10',
+  name: 'Chloé',
+  email: 'chloe@example.com',
 };
 
 // Seul fetch est remplacé : le client Better Auth est le vrai.
@@ -60,6 +66,9 @@ function delayed(answer: Answer) {
   return { answer: () => arrived.then(answer), arrive };
 }
 
+/** Laisse finir ce que les réponses déjà reçues ont lancé. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
 const sentTo = (route: string) =>
   fetchMock.mock.calls.filter(([address]) => String(address).endsWith(route)).length;
 
@@ -82,13 +91,18 @@ async function expectOnlyDatabase(account: typeof ana) {
   expect(await databaseNames()).toEqual([nameOf(account)]);
 }
 
+const heldDatabases: IDBDatabase[] = [];
+
 /** Un autre onglet qui ne ferme pas sa connexion : la base ne peut pas être effacée. */
 function holdDatabase(account: typeof ana) {
   // Dexie signale chaque effacement bloqué dans la console.
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(nameOf(account));
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      heldDatabases.push(request.result);
+      resolve(request.result);
+    };
     request.onerror = () => reject(request.error);
   });
 }
@@ -100,6 +114,25 @@ async function addPendingChanges(count: number) {
     const rowId = crypto.randomUUID();
     await outbox.add({ table: 'lists', rowId, op: 'update', fields: { name: 'Courses' } });
   }
+}
+
+/** Retient chaque comptage de la file. `release` laisse finir le plus ancien. */
+async function holdCounts() {
+  const { outbox } = await localDatabase();
+  const actual = await outbox.count();
+  const waiting: (() => void)[] = [];
+  vi.spyOn(outbox, 'count').mockImplementation(
+    () =>
+      new Dexie.Promise<number>((resolve) => {
+        waiting.push(() => resolve(actual));
+      }) as ReturnType<typeof outbox.count>,
+  );
+  const started = () => vi.waitFor(() => expect(waiting).not.toHaveLength(0));
+  const release = async () => {
+    await started();
+    waiting.shift()?.();
+  };
+  return { started, release };
 }
 
 /** Se déconnecte dans un autre onglet, dont l'événement `storage` n'est pas encore arrivé. */
@@ -115,9 +148,11 @@ function changeInOtherTab(value: string | null, key: string | null = KEY) {
   window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }));
 }
 
-const addListener = vi.spyOn(window, 'addEventListener');
+const spyOnListeners = () => vi.spyOn(window, 'addEventListener');
+let addListener: ReturnType<typeof spyOnListeners>;
 
 beforeEach(() => {
+  addListener = spyOnListeners();
   vi.resetModules();
   localStorage.clear();
   window.location.hash = '';
@@ -127,13 +162,14 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.useRealTimers();
-  vi.restoreAllMocks();
-  (await import('./local-database')).closeLocalDatabase();
-  await Promise.all([ana, ben].map((account) => Dexie.delete(nameOf(account))));
-  vi.unstubAllGlobals();
   // Chaque ouverture du module ajoute son écoute : sans ce retrait, les anciennes répondraient aussi.
   for (const [type, listener] of addListener.mock.calls) window.removeEventListener(type, listener);
-  addListener.mockClear();
+  vi.restoreAllMocks();
+  (await import('./local-database')).closeLocalDatabase();
+  // Même après un échec : sinon, l'effacement attendrait sans fin.
+  for (const database of heldDatabases.splice(0)) database.close();
+  await Promise.all([ana, ben].map((account) => Dexie.delete(nameOf(account))));
+  vi.unstubAllGlobals();
 });
 
 test("ouvre l'app sans attendre le réseau quand le compte est connu", async () => {
@@ -143,7 +179,7 @@ test("ouvre l'app sans attendre le réseau quand le compte est connu", async () 
 
   void refreshAccount();
 
-  expect(getAccountState()).toEqual({ status: 'signed-in', account: ana, session: 'unknown' });
+  expect(getAccountState()).toEqual(signedIn('unknown'));
 });
 
 test('attend le serveur quand aucun compte est connu', async () => {
@@ -153,7 +189,12 @@ test('attend le serveur quand aucun compte est connu', async () => {
 });
 
 const signedOut = { status: 'signed-out' };
-const signedIn = (session: string, account = ana) => ({ status: 'signed-in', account, session });
+const signedIn = (session: string, account = ana) => ({
+  status: 'signed-in',
+  account,
+  session,
+  databaseKey: expect.any(Number),
+});
 
 test.each([
   { known: false, server: "la session d'Ana", answer: anaSession, state: signedIn('active') },
@@ -295,6 +336,86 @@ test("ne supprime pas le compte d'une autre personne", async () => {
   await refresh;
   expect(getAccountState()).toEqual(signedIn('active', ben));
   expect(localStorage.getItem(KEY)).toBe(JSON.stringify(ben));
+});
+
+describe("ne supprime pas le compte de Ben, connecté ailleurs, pendant qu'Ana est affichée", () => {
+  test.each([
+    { change: 'une réponse plus récente arrive', interrupt: 'refresh' },
+    { change: "un autre onglet s'en va", interrupt: 'departure' },
+  ])('$change pendant le comptage', async ({ interrupt }) => {
+    remember();
+    answerWith({ sessions: [benSession], action: success });
+    const { deleteAccount, refreshAccount } = await openApp();
+    await addPendingChanges(2);
+    const { release, started } = await holdCounts();
+    const deletion = deleteAccount(ana.id);
+    await started();
+
+    let refresh: Promise<void> | undefined;
+    if (interrupt === 'departure') signOutInAnotherTab();
+    else {
+      refresh = refreshAccount();
+      await vi.waitFor(() => expect(sentTo('/get-session')).toBe(2));
+      await settled();
+    }
+    await release();
+
+    expect(await deletion).toBe('account-changed');
+    expect(sentTo('/delete-user')).toBe(0);
+    if (refresh) await Promise.all([release(), refresh]);
+  });
+
+  test("la réponse d'Ana arrive pendant le comptage qui suit celle de Ben", async () => {
+    remember();
+    const oldSession = delayed(anaSession);
+    answerWith({ sessions: [oldSession.answer, benSession], action: success });
+    const { deleteAccount, getAccountState, refreshAccount } = await openApp();
+    await addPendingChanges(2);
+    const { release, started } = await holdCounts();
+    const deletion = deleteAccount(ana.id);
+    await vi.waitFor(() => expect(sentTo('/get-session')).toBe(1));
+    const refresh = refreshAccount();
+    await started();
+
+    oldSession.arrive();
+
+    expect(await deletion).toBe('account-changed');
+    expect(sentTo('/delete-user')).toBe(0);
+    await Promise.all([release(), refresh]);
+    expect(getAccountState()).toMatchObject({ status: 'switching', pendingCount: 2 });
+  });
+
+  test("Ana revient d'un autre onglet pendant que sa base s'efface", async () => {
+    remember();
+    answerWith({ sessions: [benSession, offline], action: success });
+    const { deleteAccount, getAccountState } = await openApp();
+    await (await localDatabase()).open();
+    const blocking = await holdDatabase(ana);
+    const deletion = deleteAccount(ana.id);
+    await vi.waitFor(() => expect(getAccountState()).toEqual(signedIn('active', ben)));
+
+    changeInOtherTab(JSON.stringify(ana));
+    blocking.close();
+
+    // La session relue était celle de Ben, même si Ana est de nouveau affichée.
+    expect(await deletion).toBe('account-changed');
+    expect(getAccountState()).toEqual(signedIn('unknown'));
+    expect(sentTo('/delete-user')).toBe(0);
+  });
+
+  test('le serveur refuse : le compte connecté est relu', async () => {
+    remember();
+    const refused = json({ code: 'ACCOUNT_CHANGED' }, 409);
+    answerWith({ sessions: [anaSession, benSession], action: refused });
+    const { deleteAccount, getAccountState } = await openApp();
+
+    expect(await deleteAccount(ana.id)).toBe('account-changed');
+
+    const [, request] =
+      fetchMock.mock.calls.find(([url]) => String(url).endsWith('/delete-user')) ?? [];
+    expect(new Headers(request?.headers).get(EXPECTED_ACCOUNT_HEADER)).toBe(ana.id);
+    expect(getAccountState()).toEqual(signedIn('active', ben));
+  });
 });
 
 test.each([
@@ -633,6 +754,62 @@ describe('la base locale', () => {
     await expectOnlyDatabase(ben);
   });
 
+  test('la file a grandi depuis le choix : le nouveau nombre est affiché, rien ne part', async () => {
+    const { confirmAccountSwitch, getAccountState } = await openWithBenSession(2);
+    await addPendingChanges(1);
+
+    expect(await confirmAccountSwitch()).toBe('done');
+
+    expect(getAccountState()).toEqual(switching(3));
+    expect(await (await localDatabase()).outbox.count()).toBe(3);
+
+    // Ce nombre-là est accepté.
+    await confirmAccountSwitch();
+    expect(getAccountState()).toEqual(signedIn('active', ben));
+  });
+
+  test('un nombre inconnu accepte de tout perdre', async () => {
+    remember();
+    fetchMock.mockImplementation(benSession);
+    const { confirmAccountSwitch, getAccountState, refreshAccount } = await openApp();
+    await addPendingChanges(2);
+    const { outbox } = await localDatabase();
+    vi.spyOn(outbox, 'count').mockReturnValueOnce(
+      Dexie.Promise.reject(new Error('illisible')) as ReturnType<typeof outbox.count>,
+    );
+    await refreshAccount();
+    expect(getAccountState()).toEqual(switching(null));
+
+    await confirmAccountSwitch();
+
+    expect(getAccountState()).toEqual(signedIn('active', ben));
+    await expectOnlyDatabase(ben);
+  });
+
+  test.each([
+    { now: "celle d'Ana", session: anaSession, result: 'done', state: signedIn('active') },
+    {
+      now: 'celle de Chloé',
+      session: sessionOf(chloe),
+      result: 'done',
+      state: { ...switching(2), next: chloe },
+    },
+    { now: 'fermée', session: noSession, result: 'done', state: signedIn('expired') },
+    { now: 'illisible', session: offline, result: 'unreachable', state: switching(2) },
+  ])(
+    "à la confirmation, la session est $now : rien n'est effacé",
+    async ({ session, result, state }) => {
+      const { confirmAccountSwitch, getAccountState } = await openWithBenSession(2);
+
+      fetchMock.mockImplementation(session);
+
+      expect(await confirmAccountSwitch()).toBe(result);
+      expect(getAccountState()).toEqual(state);
+      expect(localStorage.getItem(KEY)).toBe(JSON.stringify(ana));
+      expect(await (await localDatabase()).outbox.count()).toBe(2);
+    },
+  );
+
   test("confirmer sans changement en cours n'efface rien", async () => {
     remember();
     const { confirmAccountSwitch, getAccountState } = await openApp();
@@ -745,17 +922,147 @@ describe('la base locale', () => {
     expect(await databaseNames()).toEqual([nameOf(ana)]);
   });
 
+  test("une réponse ancienne, encore en comptage au retour d'Ana, n'efface rien", async () => {
+    remember();
+    answerWith({ sessions: [benSession, anaSession] });
+    const { getAccountState, refreshAccount } = await openApp();
+    const { release, started } = await holdCounts();
+    const oldRefresh = refreshAccount();
+    await started();
+    await refreshAccount();
+
+    await release();
+    await oldRefresh;
+
+    expect(getAccountState()).toEqual(signedIn('active'));
+    expect(localStorage.getItem(KEY)).toBe(JSON.stringify(ana));
+    await expectOnlyDatabase(ana);
+  });
+
   test('effacée par un autre onglet, elle ne renaît pas avec une session encore active', async () => {
     remember();
     fetchMock.mockImplementation(anaSession);
     const { refreshAccount } = await openApp();
     await (await localDatabase()).open();
+    signOutInAnotherTab();
     await Dexie.delete(nameOf(ana));
 
     await refreshAccount();
 
     expect((await localDatabase()).hasBeenClosed()).toBe(true);
     expect(await databaseNames()).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  test.each([
+    { wake: 'ses événements arrivent', session: offline },
+    { wake: 'la session est relue', session: anaSession },
+    { wake: 'le serveur est injoignable', session: offline },
+  ])(
+    "Ana s'est déconnectée puis reconnectée ailleurs, $wake : elle se rouvre",
+    async ({ wake, session }) => {
+      remember();
+      fetchMock.mockImplementation(session);
+      const { getAccountState, refreshAccount } = await openApp();
+      await (await localDatabase()).open();
+      const before = getAccountState();
+      signOutInAnotherTab();
+      await Dexie.delete(nameOf(ana));
+      remember();
+
+      // L'onglet était suspendu : quand il se réveille, le stockage contient déjà Ana.
+      if (wake === 'ses événements arrivent') changeInOtherTab(JSON.stringify(ana));
+      else await refreshAccount();
+
+      await expectOnlyDatabase(ana);
+      const after = getAccountState();
+      expect(after).toMatchObject({ status: 'signed-in', account: ana });
+      // Une autre clé : les écrans déjà affichés se remontent (voir RequireAccount).
+      expect('databaseKey' in after && after.databaseKey).not.toBe(
+        'databaseKey' in before && before.databaseKey,
+      );
+    },
+  );
+
+  test('une ouverture ratée est retentée', async () => {
+    const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new DOMException('Accès refusé', 'SecurityError');
+    });
+    remember();
+    fetchMock.mockImplementation(anaSession);
+    const { refreshAccount } = await openApp();
+    const database = await localDatabase();
+    await vi.waitFor(() => expect(database.hasFailed()).toBe(true));
+    open.mockRestore();
+
+    await refreshAccount();
+
+    await expectOnlyDatabase(ana);
+  });
+
+  test('le ménage du démarrage épargne la base du compte arrivé entre-temps', async () => {
+    remember();
+    const actual = indexedDB.databases.bind(indexedDB);
+    const listing = vi.spyOn(indexedDB, 'databases').mockImplementationOnce(async () => {
+      // Pendant ce temps, un autre onglet passe à Ben.
+      localStorage.setItem(KEY, JSON.stringify(ben));
+      await createDatabase(ben);
+      return actual();
+    });
+
+    await openApp();
+
+    await vi.waitFor(() => expect(listing).toHaveBeenCalled());
+    await settled();
+    expect(await databaseNames()).toContain(nameOf(ben));
+  });
+
+  test('une écriture bloquée ailleurs ne retient pas la déconnexion : la base part au démarrage', async () => {
+    remember();
+    answerWith({ sessions: [noSession], action: success });
+    const { getAccountState, signOut } = await openApp();
+    const database = await localDatabase();
+    await database.open();
+    let finish = () => {};
+    const writing = navigator.locks.request(
+      nameOf(ana),
+      { mode: 'shared' },
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const leaving = signOut();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await leaving;
+    vi.useRealTimers();
+    finish();
+    await writing;
+
+    expect(getAccountState()).toEqual(signedOut);
+    expect(database.hasBeenClosed()).toBe(true);
+
+    vi.resetModules();
+    await openApp();
+    await vi.waitFor(async () => expect(await databaseNames()).toEqual([]));
+  });
+
+  test('un autre onglet se déconnecte en même temps : celui-ci aussi', async () => {
+    remember();
+    answerWith({ sessions: [noSession], action: success });
+    const { getAccountState, signOut } = await openApp();
+    await (await localDatabase()).open();
+    const blocking = await holdDatabase(ana);
+    const leaving = signOut();
+    await vi.waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+
+    signOutInAnotherTab();
+    blocking.close();
+    await leaving;
+
+    expect(getAccountState()).toEqual(signedOut);
   });
 
   test('un autre onglet se déconnecte : elle est fermée, sans renaître', async () => {

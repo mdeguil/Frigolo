@@ -40,7 +40,17 @@ export type LocalDatabase = Dexie & {
   device: EntityTable<DeviceState, 'key'>;
 };
 
+/** `pendingCount` : ce qui attend encore dans la file. `null` : la base ne répond pas. */
+export type Erasure = { erased: true } | { erased: false; pendingCount: number | null };
+
+/** Pour `eraseLocalDatabase` : tout ce qui attend peut être perdu. */
+export const NO_LIMIT = Number.POSITIVE_INFINITY;
+
+// Un autre onglet, ou le navigateur, peut bloquer la base.
+const ERASURE_TIMEOUT = 2_000;
+
 let current: LocalDatabase | undefined;
+let databaseKey = 0;
 
 function createDatabase(name: string): LocalDatabase {
   const db = new Dexie(name) as LocalDatabase;
@@ -65,9 +75,11 @@ function createDatabase(name: string): LocalDatabase {
 
 export function openLocalDatabase(accountId: string): LocalDatabase {
   const name = PREFIX + accountId;
-  if (current?.name === name && !current.hasBeenClosed()) return current;
+  // `hasFailed` : fermée, ou jamais ouverte.
+  if (current?.name === name && !current.hasFailed()) return current;
   closeLocalDatabase();
   current = createDatabase(name);
+  databaseKey += 1;
   // Tout de suite, et non à la première lecture : effacée d'ici là par un autre onglet, la base
   // renaîtrait vide. Un échec se voit à chaque lecture, qui échoue à son tour.
   current.open().catch(() => {});
@@ -79,9 +91,64 @@ export function getLocalDatabase(): LocalDatabase {
   return current;
 }
 
+/** Change avec chaque base ouverte : un écran déjà affiché doit alors relire la nouvelle. */
+export function getDatabaseKey(): number {
+  return databaseKey;
+}
+
 export function closeLocalDatabase(): void {
   current?.close();
   current = undefined;
+}
+
+/**
+ * Toute écriture qui ajoute à la file passe par ici. Elle attend l'effacement en cours : s'il va au bout,
+ * elle trouve la base fermée et échoue, au lieu de se perdre sans bruit.
+ */
+export function writeToOutbox(db: LocalDatabase, write: () => Promise<void>): Promise<void> {
+  return navigator.locks.request(db.name, { mode: 'shared' }, write);
+}
+
+/**
+ * Efface la base du compte, sauf si sa file contient plus de modifications que `acceptedLoss`. Aucune
+ * écriture ne s'ajoute entre le comptage et l'effacement. `leave` est appelée entre les deux : elle retire
+ * le compte de l'appareil, ou rend `false` pour renoncer.
+ */
+export async function eraseLocalDatabase(
+  accountId: string,
+  acceptedLoss: number,
+  leave: () => boolean = () => true,
+): Promise<Erasure> {
+  const name = PREFIX + accountId;
+  const { signal, withinTimeout, stop } = startTimeout();
+  try {
+    return await navigator.locks.request(name, { signal }, async (): Promise<Erasure> => {
+      // Sans limite, le nombre ne compte pas : une base muette ne retient personne.
+      const pendingCount = acceptedLoss === NO_LIMIT ? 0 : await withinTimeout(countOutbox(name));
+      if (pendingCount > acceptedLoss || !leave()) return { erased: false, pendingCount };
+      // Ce qui ne s'efface pas à temps part au prochain démarrage.
+      await withinTimeout(deleteDatabase(name)).catch(() => {});
+      return { erased: true };
+    });
+  } catch {
+    return { erased: false, pendingCount: null };
+  } finally {
+    stop();
+  }
+}
+
+/** `readKept` donne le compte à garder. Il est lu au dernier moment : un autre onglet a pu en changer. */
+export async function deleteOtherLocalDatabases(readKept: () => string | undefined): Promise<void> {
+  const names = await Dexie.getDatabaseNames();
+  const kept = PREFIX + readKept();
+  const others = names.filter((name) => name.startsWith(PREFIX) && name !== kept);
+  await Promise.all(others.map(deleteDatabase));
+}
+
+async function countOutbox(name: string): Promise<number> {
+  const db = getLocalDatabase();
+  if (db.name !== name) throw new Error("La base de ce compte n'est pas ouverte.");
+  return db.outbox.count();
 }
 
 async function deleteDatabase(name: string): Promise<void> {
@@ -89,16 +156,19 @@ async function deleteDatabase(name: string): Promise<void> {
   await Dexie.delete(name);
 }
 
-export function deleteLocalDatabase(accountId: string): Promise<void> {
-  return deleteDatabase(PREFIX + accountId);
-}
-
-export async function deleteOtherLocalDatabases(accountId: string | null): Promise<void> {
-  const kept = accountId === null ? null : PREFIX + accountId;
-  const names = await Dexie.getDatabaseNames();
-  // `current` : un compte a pu se connecter pendant la lecture des noms.
-  const others = names.filter(
-    (name) => name.startsWith(PREFIX) && name !== kept && name !== current?.name,
-  );
-  await Promise.all(others.map(deleteDatabase));
+/** Un seul délai pour toutes les étapes : le verrou, le comptage, l'effacement. */
+function startTimeout() {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(), ERASURE_TIMEOUT);
+  const expired = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason));
+  });
+  // Le délai peut passer pendant l'attente du verrou, quand personne n'écoute encore cette promesse.
+  expired.catch(() => {});
+  return {
+    signal,
+    withinTimeout: <T>(work: Promise<T>) => Promise.race([work, expired]),
+    stop: () => clearTimeout(timer),
+  };
 }

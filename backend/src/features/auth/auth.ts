@@ -1,6 +1,8 @@
+import { EXPECTED_ACCOUNT_HEADER } from '@frigolo/shared';
 import type { BetterAuthOptions } from 'better-auth';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
+import { APIError } from 'better-auth/api';
 import type { Config } from '../../config.ts';
 import type { Database } from '../../db/client.ts';
 import * as schema from './schema.ts';
@@ -9,6 +11,15 @@ export type AuthConfig = Pick<
   Config,
   'appUrl' | 'authSecret' | 'googleClientId' | 'googleClientSecret'
 >;
+
+/** Les onglets partagent la session : la page d'Ana ne supprime pas le compte de Ben. */
+async function checkExpectedAccount(user: { id: string }, request?: Request): Promise<void> {
+  if (request?.headers.get(EXPECTED_ACCOUNT_HEADER) === user.id) return;
+  throw new APIError('CONFLICT', {
+    code: 'ACCOUNT_CHANGED',
+    message: 'Le compte connecté a changé.',
+  });
+}
 
 /** Réglages des comptes. Les tests les reprennent, avec en plus le plugin qui crée des sessions. */
 export function authOptions(config: AuthConfig, db: Database) {
@@ -22,7 +33,7 @@ export function authOptions(config: AuthConfig, db: Database) {
     },
     // 90 jours, prolongée au plus une fois par jour.
     session: { expiresIn: 7_776_000, updateAge: 86_400 },
-    user: { deleteUser: { enabled: true } },
+    user: { deleteUser: { enabled: true, beforeDelete: checkExpectedAccount } },
     advanced: {
       database: { generateId: 'uuid' },
       // Better Auth saute ce contrôle quand NODE_ENV vaut « test » : les tests vérifient le vrai.

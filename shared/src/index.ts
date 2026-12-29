@@ -7,6 +7,9 @@ import { z } from 'zod';
 export const SYNC_PROTOCOL = 1;
 export const MAX_PUSH_ENTRIES = 100;
 
+/** En-tête de la suppression du compte : l'identifiant du compte que l'app affiche. */
+export const EXPECTED_ACCOUNT_HEADER = 'x-expected-account';
+
 const id = z.uuid();
 // Avant l'an 100, la date est relue fausse, et PostgreSQL refuse l'année 0.
 const date = z.iso.datetime().refine((value) => !value.startsWith('00'));

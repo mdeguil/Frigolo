@@ -141,12 +141,18 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
 - Les onglets d'un navigateur partagent la même session. Quand l'un se déconnecte ou change de compte,
   les autres le suivent (événement `storage`).
 - Supprimer son compte l'efface du serveur. Better Auth demande une connexion de moins d'un jour. L'app
-  relit la session juste avant : si un autre compte est connecté, rien n'est supprimé. Si la réponse se
-  perd, elle relit la session pour savoir si le compte existe encore.
+  relit la session juste avant : si un autre compte est connecté, rien n'est supprimé. La demande nomme
+  aussi le compte affiché (en-tête `x-expected-account`) : le serveur refuse si ce n'est pas celui de la
+  session. Si la réponse se perd, l'app relit la session pour savoir si le compte existe encore.
 - Chaque compte a sa base locale. Se déconnecter, supprimer son compte ou passer à un autre l'efface. Si
   un autre onglet bloque l'effacement plus de 2 secondes, il est refait au prochain démarrage.
 - Une session expirée n'efface rien. Si une autre personne se connecte alors que des modifications
-  attendent encore, un écran propose de revenir au premier compte ou de les abandonner.
+  attendent encore, un écran propose de revenir au premier compte ou de les abandonner. Abandonner
+  demande du réseau : la session est relue, et la file recomptée. Si elle a grandi, rien n'est effacé et
+  l'écran montre le nouveau nombre.
+- Une écriture et un effacement ne se croisent jamais, même entre deux onglets : ils prennent le même
+  verrou du navigateur (`navigator.locks`), partagé pour écrire, exclusif pour compter puis effacer. Une
+  écriture qui attendait trouve la base fermée et échoue.
 
 ## Règles de dépendance
 

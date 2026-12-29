@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useLocation } from 'react-router';
 import { type Account, confirmAccountSwitch } from '@/data/account';
 import { ofName } from '@/lib/of-name';
@@ -17,6 +18,14 @@ interface AccountSwitchPageProps {
 export function AccountSwitchPage({ account, next, pendingCount }: AccountSwitchPageProps) {
   const { pathname } = useLocation();
   const { status, signIn } = useGoogleSignIn(pathname, account.email);
+  const [abandon, setAbandon] = useState<'idle' | 'pending' | 'unreachable'>('idle');
+  const isPending = status === 'pending' || abandon === 'pending';
+
+  async function handleAbandon() {
+    setAbandon('pending');
+    // Une fois passé à l'autre compte, RequireAccount quitte la page. Si la file a grandi, elle reste.
+    setAbandon((await confirmAccountSwitch()) === 'unreachable' ? 'unreachable' : 'idle');
+  }
 
   return (
     <main className="wrap-anywhere mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-6 p-6">
@@ -25,13 +34,14 @@ export function AccountSwitchPage({ account, next, pendingCount }: AccountSwitch
       <p className="text-ink-muted text-sm">
         Tu passes de {account.email} à {next.email}.
       </p>
-      <Button disabled={status === 'pending'} onClick={signIn}>
+      <Button disabled={isPending} onClick={signIn}>
         Revenir au compte {ofName(account.name)}
       </Button>
       {status === 'unreachable' && <NetworkError />}
-      <Button variant="secondary" disabled={status === 'pending'} onClick={confirmAccountSwitch}>
+      <Button variant="secondary" disabled={isPending} onClick={handleAbandon}>
         {pendingCount === 1 ? "L'abandonner" : 'Les abandonner'} et continuer avec {next.name}
       </Button>
+      {abandon === 'unreachable' && <NetworkError />}
     </main>
   );
 }

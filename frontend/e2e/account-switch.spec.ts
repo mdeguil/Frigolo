@@ -9,32 +9,58 @@ function accountDatabases(page: Page) {
   });
 }
 
-/** Aucun écran n'écrit encore dans la file : deux modifications y sont mises directement. */
-async function addPendingChanges(page: Page) {
+/** Aucun écran n'écrit encore dans la file : les modifications y sont mises directement. */
+async function addPendingChanges(page: Page, listNames = ['Courses', 'Marché']) {
   await expect.poll(() => accountDatabases(page)).toHaveLength(1);
-  const [database = ''] = await accountDatabases(page);
-  await page.evaluate(async (name) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(name);
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
-    const transaction = db.transaction('outbox', 'readwrite');
-    for (const listName of ['Courses', 'Marché']) {
-      transaction.objectStore('outbox').add({
-        table: 'lists',
-        rowId: crypto.randomUUID(),
-        op: 'update',
-        fields: { name: listName },
+  const [name = ''] = await accountDatabases(page);
+  await page.evaluate(
+    async ({ name, listNames }) => {
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(name);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
       });
-    }
-    await new Promise((resolve, reject) => {
-      transaction.oncomplete = resolve;
-      transaction.onerror = reject;
-    });
-    db.close();
+      const transaction = db.transaction('outbox', 'readwrite');
+      for (const listName of listNames) {
+        transaction.objectStore('outbox').add({
+          table: 'lists',
+          rowId: crypto.randomUUID(),
+          op: 'update',
+          fields: { name: listName },
+        });
+      }
+      await new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve;
+        transaction.onerror = reject;
+      });
+      db.close();
+    },
+    { name, listNames },
+  );
+  return name;
+}
+
+/** Prend le verrou d'une écriture en cours, comme `recordChange`. */
+function holdWriteLock(page: Page, database: string) {
+  return page.evaluateHandle(
+    (name) =>
+      new Promise<{ release: () => void }>((resolve) => {
+        void navigator.locks.request(
+          name,
+          { mode: 'shared' },
+          () => new Promise<void>((release) => resolve({ release })),
+        );
+      }),
+    database,
+  );
+}
+
+/** L'effacement attend la fin des écritures en cours. */
+function isErasureWaiting(page: Page, database: string) {
+  return page.evaluate(async (name) => {
+    const { pending = [] } = await navigator.locks.query();
+    return pending.some((lock) => lock.name === name && lock.mode === 'exclusive');
   }, database);
-  return database;
 }
 
 test('se déconnecter efface la base du compte, même ouverte dans deux onglets', async ({
@@ -103,6 +129,40 @@ test('changer de compte avec des modifications en attente demande quoi en faire'
   await page.goto('/account');
   await page.getByRole('button', { name: 'Les abandonner et continuer avec Ana Exemple' }).click();
   await expect(page.getByText(second.email)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+  await expect.poll(() => accountDatabases(page)).toHaveLength(1);
+  expect(await accountDatabases(page)).not.toEqual([database]);
+});
+
+test("une modification ajoutée ailleurs pendant l'abandon n'est pas perdue", async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  await page.goto('/account');
+  const database = await addPendingChanges(page);
+  const second = await signIn(context);
+  await page.reload();
+  const other = await context.newPage();
+  await other.goto('/account');
+  const abandon = page.getByRole('button', {
+    name: 'Les abandonner et continuer avec Ana Exemple',
+  });
+  await expect(page.getByText(/^2 modifications/)).toBeVisible();
+  await expect(other.getByText(/^2 modifications/)).toBeVisible();
+
+  const writing = await holdWriteLock(other, database);
+  await abandon.click();
+  await expect.poll(() => isErasureWaiting(page, database)).toBe(true);
+  await addPendingChanges(other, ['Pharmacie']);
+  await writing.evaluate(({ release }) => release());
+
+  await expect(page.getByText(/^3 modifications/)).toBeVisible();
+  expect(await accountDatabases(page)).toEqual([database]);
+
+  await abandon.click();
+  for (const tab of [page, other]) await expect(tab.getByText(second.email)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
   await expect.poll(() => accountDatabases(page)).toHaveLength(1);
   expect(await accountDatabases(page)).not.toEqual([database]);

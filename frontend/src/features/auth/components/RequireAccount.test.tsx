@@ -14,6 +14,7 @@ vi.mock('@/data/account', () => ({
 }));
 
 const account = { id: '1', name: 'Ana Exemple', email: 'ana@example.com' };
+const databaseKey = 1;
 const ben = { id: '2', name: 'Ben Exemple', email: 'ben@example.com' };
 let state: AccountState;
 const listeners = new Set<() => void>();
@@ -79,7 +80,7 @@ test('renvoie vers la connexion sans compte', () => {
 });
 
 test.each(['unknown', 'active'] as const)('affiche l’écran sans bandeau (%s)', (session) => {
-  state = { status: 'signed-in', account, session };
+  state = { status: 'signed-in', account, session, databaseKey };
   renderRoutes();
 
   expect(screen.getByText('Écran protégé')).toBeTruthy();
@@ -87,7 +88,7 @@ test.each(['unknown', 'active'] as const)('affiche l’écran sans bandeau (%s)'
 });
 
 test('affiche l’écran et le bandeau quand la session a expiré', () => {
-  state = { status: 'signed-in', account, session: 'expired' };
+  state = { status: 'signed-in', account, session: 'expired', databaseKey };
   renderRoutes();
 
   expect(screen.getByText('Écran protégé')).toBeTruthy();
@@ -97,29 +98,32 @@ test('affiche l’écran et le bandeau quand la session a expiré', () => {
 
 test('garde l’écran monté quand l’état de la session change', () => {
   mounted.mockClear();
-  state = { status: 'signed-in', account, session: 'unknown' };
+  state = { status: 'signed-in', account, session: 'unknown', databaseKey };
   renderRoutes();
 
   for (const session of ['active', 'expired'] as const) {
-    changeState({ status: 'signed-in', account, session });
+    changeState({ status: 'signed-in', account, session, databaseKey });
   }
 
   expect(screen.getByText(banner)).toBeTruthy();
   expect(mounted).toHaveBeenCalledOnce();
 });
 
-test('remonte l’écran quand le compte change', () => {
+test.each([
+  { change: 'le compte change', next: ben },
+  { change: 'la base du même compte est rouverte', next: account },
+])('remonte l’écran quand $change', ({ next }) => {
   mounted.mockClear();
-  state = { status: 'signed-in', account, session: 'active' };
+  state = { status: 'signed-in', account, session: 'active', databaseKey };
   renderRoutes();
 
-  changeState({ status: 'signed-in', account: ben, session: 'active' });
+  changeState({ status: 'signed-in', account: next, session: 'active', databaseKey: 2 });
 
   expect(mounted).toHaveBeenCalledTimes(2);
 });
 
 test('demande quoi faire des modifications avant de changer de compte', () => {
-  state = { status: 'signed-in', account, session: 'unknown' };
+  state = { status: 'signed-in', account, session: 'unknown', databaseKey };
   renderRoutes();
 
   changeState({ status: 'switching', account, next: ben, pendingCount: 2 });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { EXPECTED_ACCOUNT_HEADER } from '@frigolo/shared';
 import { count, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../../test/global-setup.ts';
@@ -57,8 +58,11 @@ function signOut(sent: Headers, origin?: string) {
   return post('/sign-out', {}, sent, origin);
 }
 
-function deleteUser(sent: Headers) {
-  return post('/delete-user', {}, sent);
+/** `expected` : le compte que l'app affiche, envoyé avec la demande. */
+function deleteUser(sent: Headers, expected: string | null = user.id) {
+  const all = new Headers(sent);
+  if (expected !== null) all.set(EXPECTED_ACCOUNT_HEADER, expected);
+  return post('/delete-user', {}, all);
 }
 
 function daysFromNow(days: number) {
@@ -254,6 +258,20 @@ describe('compte', () => {
 
     expect((await countRows(user.id)).users).toBe(0);
     expect(await countRows(ben.user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
+  });
+
+  test("ne supprime rien quand la demande vise un autre compte, ou n'en nomme aucun", async () => {
+    const ben = await createSignedInUser(auth, 'Ben');
+
+    // La page d'Ana, avec le cookie de Ben, connecté depuis dans un autre onglet.
+    for (const expected of [user.id, null]) {
+      const response = await deleteUser(ben.headers, expected);
+      const { code } = (await response.json()) as { code: string };
+      expect([response.status, code]).toEqual([409, 'ACCOUNT_CHANGED']);
+    }
+
+    expect(await countRows(ben.user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
+    expect(await countRows(user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
   });
 
   test('ne supprime rien quand la suppression échoue en route', async () => {

@@ -6,7 +6,7 @@ import {
   listUpdateSchema,
   pushEntrySchema,
 } from '@frigolo/shared';
-import { getLocalDatabase } from './local-database';
+import { getLocalDatabase, writeToOutbox } from './local-database';
 
 export type Change = { table: 'lists'; rowId: string } & (
   | { op: 'create'; fields: ListCreate }
@@ -19,17 +19,19 @@ export async function recordChange(change: Change): Promise<void> {
   const rowId = pushEntrySchema.shape.rowId.parse(change.rowId);
   const db = getLocalDatabase();
 
-  await db.transaction('rw', db.lists, db.outbox, async () => {
-    if (change.op === 'create') {
-      const fields = listCreateSchema.parse(change.fields);
-      await db.lists.add({ id: rowId, ...fields, deletedAt: null, version: 0 });
+  await writeToOutbox(db, () =>
+    db.transaction('rw', db.lists, db.outbox, async () => {
+      if (change.op === 'create') {
+        const fields = listCreateSchema.parse(change.fields);
+        await db.lists.add({ id: rowId, ...fields, deletedAt: null, version: 0 });
+        await db.outbox.add({ table, rowId, op, fields });
+        return;
+      }
+      const fields = listUpdateSchema.parse(change.fields);
+      const list = await db.lists.get(rowId);
+      if (!list || list.deletedAt !== null) return;
+      await db.lists.put({ ...list, ...fields });
       await db.outbox.add({ table, rowId, op, fields });
-      return;
-    }
-    const fields = listUpdateSchema.parse(change.fields);
-    const list = await db.lists.get(rowId);
-    if (!list || list.deletedAt !== null) return;
-    await db.lists.put({ ...list, ...fields });
-    await db.outbox.add({ table, rowId, op, fields });
-  });
+    }),
+  );
 }

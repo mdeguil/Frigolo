@@ -24,6 +24,7 @@ const signedIn = {
   status: 'signed-in',
   account: { id: '1', name: 'Ana Exemple', email: 'ana@example.com' },
   session: 'active',
+  databaseKey: 1,
 } as const;
 const ben = { id: '2', name: 'Ben Exemple', email: 'ben@example.com' };
 const offline = 'Il faut du réseau pour continuer. Réessaie une fois connecté.';

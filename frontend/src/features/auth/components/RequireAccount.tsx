@@ -21,7 +21,7 @@ export function RequireAccount() {
     return <AccountSwitchPage account={account} next={next} pendingCount={pendingCount} />;
   }
 
-  // Le même arbre quel que soit l'état de la session : l'écran n'est remonté que pour un autre
-  // compte, sans rien garder du premier.
-  return <Outlet key={state.account.id} />;
+  // Le même arbre quel que soit l'état de la session : l'écran n'est remonté que pour une autre base,
+  // celle d'un autre compte ou celle du même compte rouverte, sans rien garder de la première.
+  return <Outlet key={state.databaseKey} />;
 }

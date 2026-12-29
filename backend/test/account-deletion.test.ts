@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { EXPECTED_ACCOUNT_HEADER } from '@frigolo/shared';
 import { count, eq } from 'drizzle-orm';
 import { afterAll, expect, test } from 'vitest';
 import { createDatabase } from '../src/db/client.ts';
@@ -53,6 +54,7 @@ test('supprimer le compte efface ses listes et ses appareils', async () => {
   const headers = new Headers(ana.headers);
   headers.set('origin', testAppUrl);
   headers.set('content-type', 'application/json');
+  headers.set(EXPECTED_ACCOUNT_HEADER, ana.user.id);
   const response = await auth.handler(
     new Request(`${testAppUrl}/api/auth/delete-user`, { method: 'POST', headers, body: '{}' }),
   );
