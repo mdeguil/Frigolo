@@ -71,6 +71,10 @@ const listeners = new Set<() => void>();
 window.addEventListener('storage', ({ key }) => {
   if (key === STORAGE_KEY || key === null) followStoredAccount();
 });
+// Gelée par le navigateur, une page restaurée par « Retour » a manqué ces événements.
+window.addEventListener('pageshow', ({ persisted }) => {
+  if (persisted) followStoredAccount();
+});
 
 export function getAccountState(): AccountState {
   return state;

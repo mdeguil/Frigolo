@@ -140,13 +140,15 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
 - Si la session a expiré, l'app reste utilisable et propose de se reconnecter. Un serveur injoignable,
   muet pendant 10 secondes ou dont la réponse est illisible ne déconnecte personne.
 - Les onglets d'un navigateur partagent la même session. Quand l'un se déconnecte ou change de compte,
-  les autres le suivent (événement `storage`).
+  les autres le suivent (événement `storage`). Une page restaurée par le bouton « Retour » a manqué cet
+  événement : elle relit le compte.
 - Supprimer son compte l'efface du serveur. Better Auth demande une connexion de moins d'un jour. L'app
   relit la session juste avant : si un autre compte est connecté, rien n'est supprimé. La demande nomme
   aussi le compte affiché (en-tête `x-expected-account`) : le serveur refuse si ce n'est pas celui de la
   session. Si la réponse se perd, l'app relit la session pour savoir si le compte existe encore.
 - Chaque compte a sa base locale. Se déconnecter, supprimer son compte ou passer à un autre l'efface. Si
-  un autre onglet bloque l'effacement plus de 2 secondes, il est refait au prochain démarrage.
+  un autre onglet bloque l'effacement plus de 2 secondes, il est refait au prochain démarrage. Un compte
+  supprimé quitte l'appareil avant cette attente : recharger la page ne le ramène pas.
 - Se déconnecter tente d'abord un dernier envoi, 10 secondes au plus. S'il reste des modifications, l'app
   demande avant de les perdre. Si d'autres s'ajoutent pendant la demande, rien n'est effacé : le compte
   reste, session expirée, et l'app redemande avec le nouveau nombre.
@@ -213,7 +215,8 @@ Aucun écran n'écrit encore de liste.
   remet ce délai à zéro. La file n'est vidée que de ce que le serveur a reçu.
 - Session refusée ou autre compte connecté : la session est relue. Si elle a vraiment expiré ou changé, le
   moteur attend qu'elle redevienne active ; sinon, il réessaie après 60 s. Version trop ancienne : il
-  s'arrête jusqu'au rechargement et cherche une mise à jour.
+  s'arrête jusqu'au rechargement et cherche une mise à jour, tout de suite, puis à chaque retour du réseau
+  ou au premier plan.
 - Le serveur reconnaît une modification déjà reçue à son numéro et à l'identifiant (`clientId`) qui
   l'accompagne. Cet identifiant est tiré au hasard à chaque ouverture de la base, et gardé avec chaque
   modification. Si la base revient en arrière (coupure de courant, ancienne copie), une modification déjà

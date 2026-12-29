@@ -45,7 +45,12 @@ export function startSync(): () => void {
 
   function stopForUpdate() {
     isUpdateRequired = true;
-    // Une fois la nouvelle version prête, le bandeau de mise à jour propose de recharger.
+    findUpdate();
+  }
+
+  /** Une fois la nouvelle version prête, le bandeau de mise à jour propose de recharger. */
+  function findUpdate() {
+    if (!isUpdateRequired || document.visibilityState !== 'visible') return;
     navigator.serviceWorker
       ?.getRegistration()
       .then((registration) => registration?.update())
@@ -55,18 +60,23 @@ export function startSync(): () => void {
   // Le navigateur efface d'abord les bases qu'on ne lui a pas demandé de garder.
   navigator.storage?.persist().catch(() => {});
   const unsubscribe = subscribeToAccount(follow);
+  // Une recherche peut échouer, et une app installée ne se recharge presque jamais.
+  window.addEventListener('online', findUpdate);
+  document.addEventListener('visibilitychange', findUpdate);
   follow();
   return () => {
+    window.removeEventListener('online', findUpdate);
+    document.removeEventListener('visibilitychange', findUpdate);
     unsubscribe();
     stopAccount();
   };
 }
 
 /**
- * Tente un dernier envoi, 10 s au plus. Rend le nombre de modifications restantes, ou `null` si la file est
- * illisible.
+ * Tente un dernier envoi, 10 s au plus, annoncé par `onSending` s'il y a quelque chose à envoyer. Rend le
+ * nombre de modifications restantes, ou `null` si la file est illisible.
  */
-export async function settlePendingChanges(): Promise<number | null> {
+export async function settlePendingChanges(onSending: () => void): Promise<number | null> {
   const state = getAccountState();
   if (state.status !== 'signed-in') return 0;
   const { id } = state.account;
@@ -74,6 +84,7 @@ export async function settlePendingChanges(): Promise<number | null> {
   const db = findLocalDatabase(id);
   if (!pendingCount || !db) return pendingCount;
 
+  onSending();
   const { signal, withinTimeout, stop } = startTimeout(LAST_SEND_TIMEOUT);
   // Peu importe la raison d'un échec : seul compte ce qui reste.
   await withinTimeout(sendPendingChanges(db, id, { signal })).catch(() => {});

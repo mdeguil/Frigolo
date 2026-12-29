@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { signOut } from '@/data/account';
@@ -31,20 +31,38 @@ test('sans rien en attente, se déconnecte directement', async () => {
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-test('attend le dernier envoi avant de se déconnecter', async () => {
+test('attend le dernier envoi avant de se déconnecter, et le dit', async () => {
+  let startSending = () => {};
   let finish = (_count: number) => {};
-  vi.mocked(settlePendingChanges).mockReturnValue(
-    new Promise((resolve) => {
+  vi.mocked(settlePendingChanges).mockImplementation((onSending) => {
+    startSending = onSending;
+    return new Promise((resolve) => {
       finish = resolve;
+    });
+  });
+  let leave = () => {};
+  vi.mocked(signOut).mockReturnValue(
+    new Promise((resolve) => {
+      leave = () => resolve('unreachable');
     }),
   );
 
   await click('Se déconnecter');
   expect(button('Se déconnecter').disabled).toBe(true);
+  // Il n'y a peut-être rien à envoyer.
+  expect(screen.queryByRole('status')).toBeNull();
+
+  act(() => startSending());
+  expect(screen.getByRole('status').textContent).toBe('Envoi de tes modifications…');
+  expect(button('Se déconnecter').disabled).toBe(true);
   expect(signOut).not.toHaveBeenCalled();
 
   finish(0);
   await vi.waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(button('Se déconnecter').disabled).toBe(true);
+  leave();
+  await screen.findByText(/^Il faut du réseau/);
 });
 
 test.each([

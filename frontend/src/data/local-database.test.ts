@@ -301,28 +301,56 @@ describe('effacer la base du compte', () => {
     expect(await Dexie.getDatabaseNames()).toEqual(['frigolo-ana']);
   });
 
-  test('une écriture bloquée ailleurs : abandonné après 2 secondes, même si elle finit', async () => {
+  test('sans limite, le compte part avant même d’attendre l’écriture en cours', async () => {
     const { outbox } = openLocalDatabase('ana');
     await outbox.count();
     let finish = () => {};
-    const writing = navigator.locks.request(
-      'frigolo-ana',
-      { mode: 'shared' },
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const written = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const writing = navigator.locks.request('frigolo-ana', { mode: 'shared' }, () => written);
+    const leave = vi.fn(() => true);
 
-    const erasure = eraseLocalDatabase('ana', 0);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await erasure).toEqual({ erased: false, pendingCount: null });
-
+    const erasure = eraseLocalDatabase('ana', NO_LIMIT, leave);
+    expect(leave).toHaveBeenCalledOnce();
+    expect(await Dexie.getDatabaseNames()).toEqual(['frigolo-ana']);
     finish();
     await writing;
-    expect(await outbox.count()).toBe(0);
+
+    expect(await erasure).toEqual({ erased: true });
+    expect(leave).toHaveBeenCalledOnce();
+    expect(await Dexie.getDatabaseNames()).toEqual([]);
   });
+
+  test.each([
+    { accepted: 0, erasure: { erased: false, pendingCount: null } },
+    // La base part au prochain démarrage.
+    { accepted: NO_LIMIT, erasure: { erased: true } },
+  ])(
+    'une écriture bloquée ailleurs, $accepted acceptées : abandonné après 2 secondes, même si elle finit',
+    async ({ accepted, erasure }) => {
+      const { outbox } = openLocalDatabase('ana');
+      await outbox.count();
+      let finish = () => {};
+      const writing = navigator.locks.request(
+        'frigolo-ana',
+        { mode: 'shared' },
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      );
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+      const erasing = eraseLocalDatabase('ana', accepted);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await erasing).toEqual(erasure);
+
+      finish();
+      await writing;
+      expect(await outbox.count()).toBe(0);
+    },
+  );
 });
 
 describe('compter ce qui attend', () => {

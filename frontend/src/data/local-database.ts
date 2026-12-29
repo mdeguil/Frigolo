@@ -149,7 +149,8 @@ export async function countPendingChanges(accountId: string): Promise<number | n
  * Efface la base du compte, sauf si sa file contient plus de modifications que `acceptedLoss`. Avec `null`,
  * la personne a accepté un nombre inconnu : il ne vaut que si la base reste muette. Aucune écriture ne
  * s'ajoute entre le comptage et l'effacement. `leave` est appelée entre les deux : elle retire le compte de
- * l'appareil, ou rend `false` pour renoncer.
+ * l'appareil, ou rend `false` pour renoncer. Avec `NO_LIMIT`, rien n'est à compter : `leave` passe en
+ * premier, et recharger la page pendant l'attente ne ramène pas un compte supprimé.
  */
 export async function eraseLocalDatabase(
   accountId: string,
@@ -157,26 +158,24 @@ export async function eraseLocalDatabase(
   leave: () => boolean = () => true,
 ): Promise<Erasure> {
   const name = PREFIX + accountId;
+  const isUnlimited = acceptedLoss === NO_LIMIT;
+  if (isUnlimited && !leave()) return { erased: false, pendingCount: null };
   const isAccepted = (pendingCount: number | null) =>
-    pendingCount === null
-      ? acceptedLoss === null || acceptedLoss === NO_LIMIT
-      : pendingCount <= (acceptedLoss ?? 0);
+    pendingCount === null ? acceptedLoss === null : pendingCount <= (acceptedLoss ?? 0);
   const { signal, withinTimeout, stop } = startTimeout(ERASURE_TIMEOUT);
   try {
     return await navigator.locks.request(name, { signal }, async (): Promise<Erasure> => {
-      // Sans limite, le nombre ne compte pas : une base muette ne retient personne.
-      const pendingCount =
-        acceptedLoss === NO_LIMIT
-          ? 0
-          : await withinTimeout(countOutbox(accountId)).catch(() => null);
-      if (!isAccepted(pendingCount) || !leave()) return { erased: false, pendingCount };
+      if (!isUnlimited) {
+        const pendingCount = await withinTimeout(countOutbox(accountId)).catch(() => null);
+        if (!isAccepted(pendingCount) || !leave()) return { erased: false, pendingCount };
+      }
       // Ce qui ne s'efface pas à temps part au prochain démarrage.
       await withinTimeout(deleteDatabase(name)).catch(() => {});
       return { erased: true };
     });
   } catch {
     // Le verrou n'est pas venu. Quand tout peut être perdu, la base part au prochain démarrage.
-    if (isAccepted(null) && leave()) return { erased: true };
+    if (isUnlimited || (isAccepted(null) && leave())) return { erased: true };
     return { erased: false, pendingCount: null };
   } finally {
     stop();

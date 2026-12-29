@@ -11,10 +11,10 @@ interface SignOutProps {
 
 /** Se déconnecter efface la base de l'appareil : ce qui n'a pas pu partir se perd, avec accord seulement. */
 export function SignOut({ accountId }: SignOutProps) {
-  const [status, setStatus] = useState<'idle' | 'pending' | 'unreachable'>('idle');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'pending' | 'unreachable'>('idle');
   // Ce qu'il faut accepter de perdre, `null` si le nombre est inconnu. `undefined` : rien à demander.
   const [pendingCount, setPendingCount] = useState<number | null>();
-  const isPending = status === 'pending';
+  const isPending = status === 'sending' || status === 'pending';
   const isAsking = pendingCount !== undefined;
   const signOutButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
@@ -30,7 +30,7 @@ export function SignOut({ accountId }: SignOutProps) {
 
   async function handleSignOut() {
     setStatus('pending');
-    const remaining = await settlePendingChanges();
+    const remaining = await settlePendingChanges(() => setStatus('sending'));
     if (remaining === 0) await leave(0);
     else ask(remaining);
   }
@@ -66,6 +66,7 @@ export function SignOut({ accountId }: SignOutProps) {
         >
           Se déconnecter
         </Button>
+        {status === 'sending' && <p role="status">Envoi de tes modifications…</p>}
         {status === 'unreachable' && <NetworkError />}
       </div>
     );

@@ -724,6 +724,40 @@ describe('après un échec', () => {
     expect(FakeEventSource.opened).toEqual([]);
   });
 
+  test('mise à jour impossible à chercher : nouvel essai au retour du réseau et au premier plan', async () => {
+    const update = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('navigator', {
+      locks: navigator.locks,
+      serviceWorker: { getRegistration: async () => ({ update }) },
+    });
+    const app = await openApp();
+    vi.spyOn(server, 'onPull').mockImplementation(() => failWith(426));
+    const stop = app.start();
+    comeOnline();
+    await vi.waitFor(async () => expect(await linkOf(app)).toBe('update-required'));
+    await settled();
+    // Rien à chercher tant que le serveur accepte cette version.
+    expect(update).toHaveBeenCalledTimes(1);
+
+    comeOnline();
+    await settled();
+    expect(update).toHaveBeenCalledTimes(2);
+
+    show('hidden');
+    await settled();
+    expect(update).toHaveBeenCalledTimes(2);
+    show('visible');
+    await settled();
+    expect(update).toHaveBeenCalledTimes(3);
+
+    stop();
+    comeOnline();
+    show('visible');
+    await settled();
+    expect(update).toHaveBeenCalledTimes(3);
+    expect(server.routes).toEqual(['pull']);
+  });
+
   test('un échec imprévu d’une annonce n’arrête pas les suivantes', async () => {
     const app = await openStarted();
     vi.spyOn(app.database().lists, 'get').mockImplementationOnce(() =>
@@ -936,17 +970,22 @@ describe('le dernier envoi avant de se déconnecter', () => {
   test('rien en attente : 0, sans demande', async () => {
     const app = await openApp();
 
-    expect(await app.settlePendingChanges()).toBe(0);
+    const onSending = vi.fn();
+    expect(await app.settlePendingChanges(onSending)).toBe(0);
     expect(server.routes).toEqual([]);
+    expect(onSending).not.toHaveBeenCalled();
   });
 
   test('envoie tout, sans rien recevoir', async () => {
     const app = await openApp();
     await app.create();
     await app.create();
+    const onSending = vi.fn(() => expect(server.routes).toEqual([]));
 
-    expect(await app.settlePendingChanges()).toBe(0);
+    expect(await app.settlePendingChanges(onSending)).toBe(0);
     expect(server.routes).toEqual(['push']);
+    // Prévenu avant l'envoi, pour que l'écran dise ce qu'on attend.
+    expect(onSending).toHaveBeenCalledOnce();
   });
 
   test('compte aussi une écriture faite pendant l’envoi', async () => {
@@ -956,7 +995,7 @@ describe('le dernier envoi avant de se déconnecter', () => {
     vi.spyOn(server, 'onPush')
       .mockReturnValueOnce(answer.answer)
       .mockImplementation(() => failWith(502));
-    const settling = app.settlePendingChanges();
+    const settling = app.settlePendingChanges(() => {});
     await vi.waitFor(() => expect(server.pushes).toHaveLength(1));
 
     await app.create();
@@ -970,7 +1009,7 @@ describe('le dernier envoi avant de se déconnecter', () => {
     await app.create();
     vi.spyOn(server, 'onPush').mockImplementation(() => failWith(status));
 
-    expect(await app.settlePendingChanges()).toBe(1);
+    expect(await app.settlePendingChanges(() => {})).toBe(1);
   });
 
   test('n’attend pas plus de 10 secondes un serveur muet', async () => {
@@ -979,7 +1018,7 @@ describe('le dernier envoi avant de se déconnecter', () => {
     vi.spyOn(server, 'onPush').mockReturnValue(new Promise(() => {}));
     useFakeTimers();
     const onSettled = vi.fn();
-    const settling = app.settlePendingChanges().then(onSettled);
+    const settling = app.settlePendingChanges(() => {}).then(onSettled);
     await advance(0);
     expect(server.pushes).toHaveLength(1);
 
@@ -996,7 +1035,7 @@ describe('le dernier envoi avant de se déconnecter', () => {
     await app.create();
     const finishCycle = holdCycle();
     useFakeTimers();
-    const settling = app.settlePendingChanges();
+    const settling = app.settlePendingChanges(() => {});
     await advance(10_000);
 
     expect(await settling).toBe(1);
@@ -1012,7 +1051,7 @@ describe('le dernier envoi avant de se déconnecter', () => {
       () => Dexie.Promise.reject(new Error('illisible')) as ReturnType<typeof outbox.count>,
     );
 
-    expect(await app.settlePendingChanges()).toBeNull();
+    expect(await app.settlePendingChanges(() => {})).toBeNull();
     expect(server.routes).toEqual([]);
   });
 
@@ -1021,7 +1060,7 @@ describe('le dernier envoi avant de se déconnecter', () => {
     await app.create();
     const answer = hold({ lastSeq: 1, refused: [] });
     vi.spyOn(server, 'onPush').mockReturnValueOnce(answer.answer);
-    const settling = app.settlePendingChanges();
+    const settling = app.settlePendingChanges(() => {});
     await vi.waitFor(() => expect(server.pushes).toHaveLength(1));
 
     changeInOtherTab(ben);

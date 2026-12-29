@@ -1107,6 +1107,26 @@ describe('la base locale', () => {
     },
   );
 
+  test('compte supprimé : recharger pendant une écriture bloquée ailleurs ne le ramène pas', async () => {
+    remember();
+    answerWith({ sessions: [anaSession], action: success });
+    const { deleteAccount } = await openApp();
+    await (await localDatabase()).open();
+    const finishWriting = holdWriteLock(ana);
+    const deletion = deleteAccount(ana.id);
+    await vi.waitFor(() => expect(sentTo('/delete-user')).toBe(1));
+    await settled();
+
+    vi.resetModules();
+    const reloaded = await openApp();
+    expect(reloaded.getAccountState()).toEqual({ status: 'checking' });
+    // Le démarrage efface la base sans attendre.
+    await vi.waitFor(async () => expect(await databaseNames()).toEqual([]));
+
+    await finishWriting();
+    expect(await deletion).toBe('deleted');
+  });
+
   test('un autre onglet se déconnecte en même temps : celui-ci aussi', async () => {
     remember();
     answerWith({ sessions: [noSession], action: success });
@@ -1136,6 +1156,58 @@ describe('la base locale', () => {
     expect(database.hasBeenClosed()).toBe(true);
     await expect(localDatabase()).rejects.toThrow('Aucune base locale ouverte.');
     expect(await databaseNames()).toEqual([]);
+  });
+
+  describe('page restaurée par le bouton « Retour »', () => {
+    /** Gelée, la page n'a pas reçu les événements `storage`. Dexie a fermé la base, prêt à la rouvrir. */
+    async function restorePage({ persisted }: { persisted: boolean }) {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }));
+      await settled();
+    }
+
+    test.each([
+      { change: 'le compte est parti', stored: null, expected: signedOut, names: [] },
+      {
+        change: 'Ben est arrivé',
+        stored: ben,
+        expected: { status: 'signed-in', account: ben },
+        names: [nameOf(ben)],
+      },
+    ])('$change entre-temps : elle le voit', async ({ stored, expected, names }) => {
+      remember();
+      fetchMock.mockImplementation(offline);
+      const { getAccountState } = await openApp();
+      const database = await localDatabase();
+      await database.open();
+      database.close({ disableAutoOpen: false });
+      signOutInAnotherTab();
+      if (stored) localStorage.setItem(KEY, JSON.stringify(stored));
+      await Dexie.delete(nameOf(ana));
+
+      await restorePage({ persisted: true });
+
+      expect(getAccountState()).toMatchObject(expected);
+      await expect(database.lists.count()).rejects.toThrow('closed');
+      expect(await databaseNames()).toEqual(names);
+    });
+
+    test('rien n’a changé : le compte reste', async () => {
+      remember();
+      const { getAccountState } = await openApp();
+
+      await restorePage({ persisted: true });
+
+      expect(getAccountState()).toEqual(signedIn('unknown'));
+      await expectOnlyDatabase(ana);
+    });
+
+    test('un premier affichage n’est pas un retour', async () => {
+      const { getAccountState } = await openApp();
+
+      await restorePage({ persisted: false });
+
+      expect(getAccountState()).toEqual({ status: 'checking' });
+    });
   });
 
   test('un autre onglet change de compte : la nouvelle est ouverte', async () => {
