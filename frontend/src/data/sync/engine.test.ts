@@ -120,6 +120,19 @@ async function openStarted(): Promise<App> {
   return app;
 }
 
+/** Met des modifications dans la file, sans passer par les listes. */
+function fillOutbox({ database }: App, count: number) {
+  const { clientId, outbox } = database();
+  const entries = Array.from({ length: count }, () => ({
+    clientId,
+    table: 'lists' as const,
+    rowId: crypto.randomUUID(),
+    op: 'update' as const,
+    fields: { name: 'Courses' },
+  }));
+  return outbox.bulkAdd(entries);
+}
+
 function forgetRequests() {
   server.routes.length = 0;
   server.pushes.length = 0;
@@ -249,6 +262,54 @@ describe('ce qui lance un cycle', () => {
   });
 });
 
+describe('la file change', () => {
+  test('ce qui la quitte n’est pas une écriture : 150 modifications, une seule réception', async () => {
+    const app = await openApp();
+    await fillOutbox(app, 150);
+
+    app.start();
+    await vi.waitFor(() => expect(server.routes).toEqual(['push', 'push', 'pull']));
+    await settled();
+
+    expect(server.routes).toEqual(['push', 'push', 'pull']);
+  });
+
+  test('le deuxième lot échoue : l’essai suivant attend sa seconde', async () => {
+    const app = await openApp();
+    await fillOutbox(app, 150);
+    const { onPush } = server;
+    vi.spyOn(server, 'onPush')
+      .mockImplementationOnce(onPush)
+      .mockImplementation(() => failWith(502));
+    useFakeTimers();
+
+    app.start();
+    await advance(0);
+    await advance(999);
+    expect(server.routes).toEqual(['push', 'push']);
+    await advance(1);
+
+    expect(server.routes).toEqual(['push', 'push', 'push']);
+  });
+
+  test('la base renaît vide, ses numéros repartent de 1 : la nouvelle écriture part', async () => {
+    const app = await openStarted();
+    await app.create();
+    await app.create();
+    await vi.waitFor(async () => expect(await app.database().outbox.count()).toBe(0));
+    await settled();
+    forgetRequests();
+
+    // Les données du site sont effacées. Dexie rouvrira la même instance à la prochaine lecture.
+    app.database().close({ disableAutoOpen: false });
+    await Dexie.delete(app.database().name);
+    await app.create(listId);
+
+    await vi.waitFor(() => expect(server.pushes).toHaveLength(1));
+    expect(server.pushes[0]?.entries).toMatchObject([{ seq: 1, rowId: listId }]);
+  });
+});
+
 test('deux onglets visibles : une modification ne part qu’une fois', async () => {
   const app = await openStarted();
   app.start();
@@ -303,6 +364,40 @@ describe('un onglet en arrière-plan', () => {
     await settled();
 
     expect(FakeEventSource.opened).toEqual([]);
+    // Le cycle déjà commencé est allé au bout.
+    expect(await linkOf(app)).toBe('idle');
+  });
+
+  test('caché pendant qu’il attend le cycle d’un autre onglet : il laisse son tour', async () => {
+    const app = await openStarted();
+    const finishCycle = holdCycle();
+    await app.create();
+    await settled();
+
+    show('hidden');
+    await finishCycle();
+    await settled();
+    expect(server.routes).toEqual([]);
+
+    show('visible');
+    await vi.waitFor(() => expect(server.routes).toEqual(['push', 'pull']));
+  });
+
+  test('caché puis revu pendant cette attente : un seul cycle part ensuite', async () => {
+    const app = await openStarted();
+    const finishCycle = holdCycle();
+    await app.create();
+    await settled();
+
+    show('hidden');
+    show('visible');
+    await settled();
+    expect(server.routes).toEqual([]);
+    await finishCycle();
+
+    await vi.waitFor(() => expect(server.routes).toEqual(['push', 'pull']));
+    await settled();
+    expect(server.routes).toEqual(['push', 'pull']);
   });
 });
 
@@ -332,16 +427,21 @@ describe('le flux d’annonces', () => {
   });
 
   test('fermé pour de bon sans autre déclencheur, un cycle le rouvre après une minute', async () => {
-    await openStarted();
+    const app = await openApp();
     useFakeTimers();
+    app.start();
+    await advance(0);
     stream().fail({ isFinal: true });
 
     await advance(59_999);
-    expect(server.routes).toEqual([]);
-    await advance(1);
-
     expect(server.routes).toEqual(['pull']);
+    await advance(1);
+    expect(server.routes).toEqual(['pull', 'pull']);
     expect(FakeEventSource.opened).toHaveLength(2);
+
+    // Il remplace celui qui était prévu 5 minutes après le premier.
+    await advance(299_999);
+    expect(server.routes).toEqual(['pull', 'pull']);
   });
 });
 
@@ -356,6 +456,88 @@ async function advance(delay: number) {
     await new Promise((resolve) => realSetTimeout(resolve, 0));
   }
 }
+
+describe('sans autre déclencheur', () => {
+  test('un cycle réussi prévoit le suivant 5 minutes plus tard : le flux peut mourir sans erreur', async () => {
+    const app = await openApp();
+    useFakeTimers();
+    app.start();
+    await advance(0);
+    expect(server.routes).toEqual(['pull']);
+
+    await advance(299_999);
+    expect(server.routes).toEqual(['pull']);
+    await advance(1);
+    expect(server.routes).toEqual(['pull', 'pull']);
+    await advance(300_000);
+    expect(server.routes).toEqual(['pull', 'pull', 'pull']);
+  });
+
+  test('401, puis une session impossible à relire : nouvel essai après une minute', async () => {
+    vi.spyOn(server, 'onSession').mockReturnValue(failWith(502));
+    vi.spyOn(server, 'onPull').mockImplementationOnce(() => failWith(401));
+    const app = await openApp();
+    useFakeTimers();
+    app.start();
+    await advance(0);
+
+    await advance(59_999);
+    expect(server.routes).toEqual(['pull', 'get-session']);
+    await advance(1);
+
+    expect(server.routes).toEqual(['pull', 'get-session', 'pull']);
+    expect(await linkOf(app)).toBe('idle');
+  });
+
+  test('401, et la session a bien expiré : plus aucun essai', async () => {
+    vi.spyOn(server, 'onPull').mockImplementation(() => failWith(401));
+    const app = await openApp();
+    useFakeTimers();
+    app.start();
+    await advance(0);
+
+    await advance(600_000);
+
+    expect(server.routes).toEqual(['pull', 'get-session']);
+  });
+
+  test.each([
+    { after: 'un cycle réussi', status: undefined },
+    { after: 'un échec', status: 502 },
+    { after: 'une session refusée', status: 401 },
+  ])('ce qui est prévu est oublié en arrière-plan, après $after', async ({ status }) => {
+    vi.spyOn(server, 'onSession').mockReturnValue(sessionOf(ana));
+    if (status) vi.spyOn(server, 'onPull').mockImplementation(() => failWith(status));
+    const app = await openApp();
+    useFakeTimers();
+    app.start();
+    await advance(0);
+    // Dexie a aussi les siens.
+    const timers = vi.getTimerCount();
+
+    show('hidden');
+
+    expect(vi.getTimerCount()).toBe(timers - 1);
+  });
+
+  test('un cycle qui finit en arrière-plan ne prévoit rien', async () => {
+    const received = hold({ lists: [], removed: [] });
+    vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
+    const app = await openApp();
+    useFakeTimers();
+    app.start();
+    await advance(0);
+
+    show('hidden');
+    received.arrive();
+    await advance(0);
+    expect(await linkOf(app)).toBe('idle');
+
+    // Les minuteurs de Dexie durent 3 s.
+    await advance(5_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 
 describe('après un échec', () => {
   test.each([
@@ -394,6 +576,26 @@ describe('après un échec', () => {
       expect(server.routes).toHaveLength(8);
     },
   );
+
+  test('une nouvelle écriture remet aussi le délai à zéro', async () => {
+    const app = await openApp();
+    await app.create();
+    vi.spyOn(server, 'onPush').mockImplementation(() => failWith(502));
+    useFakeTimers();
+    app.start();
+    await advance(0);
+    for (const delay of [1_000, 2_000, 4_000]) await advance(delay);
+    expect(server.routes).toHaveLength(4);
+
+    await app.create();
+    await advance(0);
+    expect(server.routes).toHaveLength(5);
+    await advance(999);
+    expect(server.routes).toHaveLength(5);
+    await advance(1);
+
+    expect(server.routes).toHaveLength(6);
+  });
 
   test('le réseau revient avant le nouvel essai : celui-ci n’a plus lieu', async () => {
     const app = await openApp();
@@ -440,7 +642,7 @@ describe('après un échec', () => {
   });
 
   test.each([401, 409])(
-    '%s : relit la session une fois, sans réessayer en boucle',
+    '%s alors que la session est active : une relecture et un essai par minute',
     async (status) => {
       vi.spyOn(server, 'onSession').mockReturnValue(sessionOf(ana));
       vi.spyOn(server, 'onPull').mockImplementation(() => failWith(status));
@@ -449,10 +651,12 @@ describe('après un échec', () => {
       app.start();
       await advance(0);
 
-      await advance(120_000);
-
+      await advance(59_999);
       expect(server.routes).toEqual(['pull', 'get-session']);
       expect(await linkOf(app)).toBe('signed-out');
+      await advance(1);
+
+      expect(server.routes).toEqual(['pull', 'get-session', 'pull', 'get-session']);
     },
   );
 
@@ -661,6 +865,28 @@ describe('le compte change', () => {
 
     expect(server.routes.filter((route) => route !== 'get-session')).toEqual(['pull']);
   });
+});
+
+test.each([
+  { answer: 'réussi', response: { lists: [], removed: [] } },
+  { answer: 'en échec', response: failWith(502) },
+  { answer: 'refusé', response: failWith(401) },
+])('arrêté pendant un cycle : une fois $answer, il ne lance plus rien', async ({ response }) => {
+  const received = hold(response);
+  vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
+  const app = await openApp();
+  useFakeTimers();
+  const stop = app.start();
+  await advance(0);
+  expect(server.routes).toEqual(['pull']);
+
+  stop();
+  received.arrive();
+  await advance(0);
+  await advance(600_000);
+
+  expect(server.routes).toEqual(['pull']);
+  expect(FakeEventSource.opened).toEqual([]);
 });
 
 test('sans verrous dans le navigateur, rien ne part', async () => {

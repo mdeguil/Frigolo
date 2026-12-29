@@ -7,6 +7,8 @@ import { startTimeout } from '../start-timeout';
 import { runCycle, sendPendingChanges, showSignedOut } from './cycle';
 
 const MAX_DELAY = 60_000;
+/** Le flux d'annonces peut mourir sans erreur : l'app ne l'attend pas plus longtemps. */
+const QUIET_DELAY = 5 * 60_000;
 const LAST_SEND_TIMEOUT = 10_000;
 
 export function retryDelay(failures: number): number {
@@ -85,14 +87,16 @@ function syncAccount(
   accountId: string,
   onUpdateRequired: () => void,
 ): () => void {
-  const stopping = new AbortController();
+  let isStopped = false;
   let isRequested = false;
   let running: Promise<void> | undefined;
+  /** Abandonne le cycle s'il attend encore son tour. Déjà commencé, il finit. */
+  let turn: AbortController | undefined;
   let failures = 0;
-  let retry: ReturnType<typeof setTimeout> | undefined;
+  let next: ReturnType<typeof setTimeout> | undefined;
   let stream: EventSource | undefined;
 
-  const isActive = () => !stopping.signal.aborted && document.visibilityState === 'visible';
+  const isActive = () => !isStopped && document.visibilityState === 'visible';
 
   function request() {
     if (!isActive()) return;
@@ -109,32 +113,35 @@ function syncAccount(
     running = undefined;
   }
 
+  /** Chaque cycle prévoit le suivant : l'app ne reste jamais sans rien recevoir. */
   async function cycle() {
-    clearTimeout(retry);
-    // Un rejet : plus rien à synchroniser. `startSync` repartira avec la base suivante.
-    const result = await runCycle(db, accountId, { signal: stopping.signal }).catch(stop);
-    if (stopping.signal.aborted) return;
+    clearTimeout(next);
+    turn = new AbortController();
+    const { signal } = turn;
+    const result = await runCycle(db, accountId, { signal }).catch(() => undefined);
+    // Sans résultat : tour abandonné, ou plus de base. `startSync` repartira avec la suivante.
+    if (!result || isStopped) return;
     if (result === 'done') {
       failures = 0;
+      cycleIn(QUIET_DELAY);
       openStream();
     } else if (result === 'unreachable' || result === 'failed') {
       failures += 1;
-      retryIn(retryDelay(failures));
+      cycleIn(retryDelay(failures));
+    } else if (result === 'update-required') {
+      stop();
+      onUpdateRequired();
     } else {
       isRequested = false;
-      if (result === 'update-required') {
-        stop();
-        onUpdateRequired();
-      } else {
-        // Une seule lecture : si la session a expiré ou changé, `startSync` arrête ce moteur.
-        void refreshAccount();
-      }
+      cycleIn(MAX_DELAY);
+      // Si la session a vraiment expiré ou changé, `startSync` arrête ce moteur.
+      void refreshAccount();
     }
   }
 
-  function retryIn(delay: number) {
-    clearTimeout(retry);
-    retry = setTimeout(request, delay);
+  function cycleIn(delay: number) {
+    clearTimeout(next);
+    if (isActive()) next = setTimeout(request, delay);
   }
 
   /** Le serveur y annonce les listes changées. Le navigateur se reconnecte seul, sauf après un refus. */
@@ -147,7 +154,7 @@ function syncAccount(
     opened.addEventListener('list', ({ data }) => void handleAnnouncement(data));
     opened.addEventListener('error', () => {
       // Après un échec, un essai est déjà prévu : il rouvrira le flux.
-      if (opened.readyState === EventSource.CLOSED && failures === 0) retryIn(MAX_DELAY);
+      if (opened.readyState === EventSource.CLOSED && failures === 0) cycleIn(MAX_DELAY);
     });
   }
 
@@ -169,26 +176,34 @@ function syncAccount(
 
   function handleVisibility() {
     if (document.visibilityState === 'visible') restart();
+    else pause();
+  }
+
+  function pause() {
+    // Le navigateur peut geler un onglet caché : s'il obtenait son tour, il bloquerait les autres.
+    turn?.abort();
+    clearTimeout(next);
     // Un navigateur limite les connexions ouvertes par site, tous onglets compris.
-    else stream?.close();
+    stream?.close();
   }
 
   function stop() {
-    // Un cycle qui attend encore son tour ne partira pas. Celui qui est en cours finit.
-    stopping.abort();
-    clearTimeout(retry);
+    isStopped = true;
+    pause();
     subscription.unsubscribe();
-    stream?.close();
     window.removeEventListener('online', restart);
     document.removeEventListener('visibilitychange', handleVisibility);
   }
 
-  let isStarted = false;
-  // Voit les écritures de tous les onglets. La première lecture, base ouverte, sert de démarrage.
-  const subscription = liveQuery(() => db.outbox.count()).subscribe({
-    next(count) {
-      if (!isStarted || count > 0) request();
-      isStarted = true;
+  // Voit les écritures de tous les onglets. Seul un numéro plus grand en est une : compter prendrait un
+  // envoi réussi pour une écriture. La première lecture, base ouverte, sert de démarrage.
+  let lastSeq = -1;
+  const subscription = liveQuery(() => db.outbox.orderBy('seq').last()).subscribe({
+    next(entry) {
+      const seq = entry?.seq ?? 0;
+      if (seq > lastSeq) restart();
+      // Pas le plus grand jamais vu : si la base renaît vide, les numéros repartent de 1.
+      lastSeq = seq;
     },
     // Base impossible à ouvrir : `databaseKey` change si elle se rouvre.
     error() {},

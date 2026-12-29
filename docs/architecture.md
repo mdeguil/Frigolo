@@ -204,13 +204,16 @@ Aucun écran n'écrit encore de liste.
 ### Le moteur de synchro
 
 - Un cycle part aussi au démarrage, au retour du réseau, au retour au premier plan et à l'ouverture du
-  flux d'annonces. Seul un onglet visible en lance, et lui seul garde le flux ouvert.
+  flux d'annonces. Seul un onglet visible en lance, et lui seul garde le flux ouvert. Passé en
+  arrière-plan, il finit le cycle commencé et laisse son tour s'il l'attendait encore.
 - Un verrou du navigateur, distinct de celui des écritures, laisse passer un seul cycle à la fois entre
   tous les onglets. Sans `navigator.locks`, rien n'est synchronisé.
-- Après un échec, il réessaie après 1 s, puis en doublant jusqu'à 60 s. La file n'est vidée que de ce que
-  le serveur a reçu.
-- Session expirée ou autre compte connecté : la session est relue une fois, et le moteur attend qu'elle
-  redevienne active. Version trop ancienne : il s'arrête jusqu'au rechargement et cherche une mise à jour.
+- Chaque cycle prévoit le suivant : 5 minutes après une réussite, car le flux peut mourir sans erreur.
+  Après un échec, 1 s, puis en doublant jusqu'à 60 s ; une nouvelle écriture ou le retour du réseau
+  remet ce délai à zéro. La file n'est vidée que de ce que le serveur a reçu.
+- Session refusée ou autre compte connecté : la session est relue. Si elle a vraiment expiré ou changé, le
+  moteur attend qu'elle redevienne active ; sinon, il réessaie après 60 s. Version trop ancienne : il
+  s'arrête jusqu'au rechargement et cherche une mise à jour.
 - Le serveur reconnaît une modification déjà reçue à son numéro et à l'identifiant (`clientId`) qui
   l'accompagne. Cet identifiant est tiré au hasard à chaque ouverture de la base, et gardé avec chaque
   modification. Si la base revient en arrière (coupure de courant, ancienne copie), une modification déjà
