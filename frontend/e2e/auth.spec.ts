@@ -1,5 +1,6 @@
 import type { BrowserContext } from '@playwright/test';
 import { accountExists, expect, test } from './support/fixtures';
+import { createList, listRow } from './support/lists';
 
 /** La session que le serveur reconnaît avec ces cookies, même effacés du navigateur depuis. */
 async function serverSession(
@@ -46,7 +47,7 @@ test('une reconnexion annulée reste expliquée et laisse revenir à l’accueil
 
   await page.getByRole('link', { name: "Retour à l'accueil" }).click();
   await expect(page).toHaveURL('/');
-  await expect(page.getByText('Base locale prête')).toBeVisible();
+  await expect(page.getByText("Tu n'as pas encore de liste.")).toBeVisible();
 });
 
 test('se déconnecter ferme la session', async ({ page, context, signIn }) => {
@@ -98,13 +99,13 @@ test('une session expirée laisse l’écran visible et propose de se reconnecte
 }) => {
   await signIn(context);
   await page.goto('/');
-  await expect(page.getByText('Base locale prête')).toBeVisible();
+  await createList(page, 'Courses');
 
   await context.clearCookies();
   await page.reload();
 
   await expect(page.getByText('Reconnecte-toi pour synchroniser.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Se reconnecter' })).toBeVisible();
-  // Sur l'accueil, et non sur la connexion, où « Frigolo » est aussi le titre.
-  await expect(page.getByText('Base locale prête')).toBeVisible();
+  // Toujours sur les listes, et non sur la connexion.
+  await expect(listRow(page, 'Courses')).toBeVisible();
 });

@@ -26,17 +26,15 @@ navigateur                                       serveur Node
 └──────────────────────────────┘                └───────────────────────────┘
 ```
 
-La page d'accueil provisoire garde encore sa propre base, avec PowerSync, qui n'est pas synchronisée.
-
 ## Front
 
 | Dossier de `frontend/` | Contenu | État |
 | --- | --- | --- |
 | `src/app` | Point d'entrée, routes, providers, en-tête, styles | présent |
 | `src/features/auth` | Connexion, page du compte, bandeau de session expirée | présent |
-| `src/features/home` | Page d'accueil provisoire | présent |
+| `src/features/lists` | Écran « Mes listes » : créer, renommer, supprimer | présent |
 | `src/features/app-update` | Service worker et bandeau de mise à jour | présent |
-| `src/features/…` | `lists`, `items`, `sharing`… | à venir |
+| `src/features/…` | `items`, `sharing`… | à venir |
 | `src/data` | Base locale, synchro (`sync/`), compte de l'appareil, client des comptes | présent |
 | `src/ui` | Composants visuels sans métier | présent |
 | `src/lib` | Fonctions pures (textes, dates, quantités…) | présent |
@@ -200,8 +198,6 @@ Une feature s'importe par son `index.ts` et n'importe ni `app` ni `server` : voi
    100, puis demande ce qui a changé ailleurs.
 5. Le serveur vérifie les droits, applique, et annonce la nouvelle version aux autres appareils ouverts,
    qui lancent un cycle à leur tour.
-
-Aucun écran n'écrit encore de liste.
 
 ### Le moteur de synchro
 

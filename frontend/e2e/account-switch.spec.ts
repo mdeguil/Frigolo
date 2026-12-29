@@ -1,31 +1,46 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
-import { accountDatabases, addToOutbox } from './support/local-database';
+import { createList } from './support/lists';
+import { accountDatabases } from './support/local-database';
 
 /** Rien ne part : sinon, le moteur de synchro viderait la file avant la fin du parcours. */
 function blockSending(context: BrowserContext) {
   return context.route('**/api/sync/push', (route) => route.abort());
 }
 
+/** Crée des listes par l'écran, et rend la base du compte, qui les garde. */
 async function addPendingChanges(page: Page, listNames = ['Courses', 'Marché']) {
-  const entries = listNames.map((name) => ({
-    rowId: crypto.randomUUID(),
-    op: 'update' as const,
-    fields: { name },
-  }));
-  return addToOutbox(page, entries);
+  await page.goto('/');
+  for (const name of listNames) await createList(page, name);
+  const [database = ''] = await accountDatabases(page);
+  await page.goto('/account');
+  return database;
 }
 
-/** Prend le verrou d'une écriture en cours, comme `recordChange`. */
-function holdWriteLock(page: Page, database: string) {
+/** Retient l'écriture suivante au milieu : sa transaction attend celle-ci, et garde son verrou. */
+function holdTables(page: Page, database: string) {
   return page.evaluateHandle(
     (name) =>
-      new Promise<{ release: () => void }>((resolve) => {
-        void navigator.locks.request(
-          name,
-          { mode: 'shared' },
-          () => new Promise<void>((release) => resolve({ release })),
-        );
+      new Promise<{ release: () => void }>((resolve, reject) => {
+        const request = indexedDB.open(name);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const transaction = db.transaction(['lists', 'outbox'], 'readwrite');
+          let isReleased = false;
+          // Sans demande en cours, IndexedDB termine la transaction.
+          function wait() {
+            if (isReleased) return;
+            transaction.objectStore('outbox').count().onsuccess = wait;
+          }
+          wait();
+          transaction.oncomplete = () => db.close();
+          resolve({
+            release: () => {
+              isReleased = true;
+            },
+          });
+        };
       }),
     database,
   );
@@ -36,6 +51,14 @@ function isErasureWaiting(page: Page, database: string) {
   return page.evaluate(async (name) => {
     const { pending = [] } = await navigator.locks.query();
     return pending.some((lock) => lock.name === name && lock.mode === 'exclusive');
+  }, database);
+}
+
+/** Une écriture de l'app est en cours. */
+function isWriting(page: Page, database: string) {
+  return page.evaluate(async (name) => {
+    const { held = [] } = await navigator.locks.query();
+    return held.some((lock) => lock.name === name && lock.mode === 'shared');
   }, database);
 }
 
@@ -144,26 +167,32 @@ test("une modification ajoutée ailleurs pendant l'abandon n'est pas perdue", as
   await signIn(context);
   await page.goto('/account');
   const database = await addPendingChanges(page);
-  const second = await signIn(context);
-  await page.reload();
   const other = await context.newPage();
-  await other.goto('/account');
+  await other.goto('/');
+  await expect(other.getByRole('listitem')).toHaveCount(2);
+  const second = await signIn(context);
+  // Cet onglet n'a pas relu la session : il reste sur les listes d'Ana.
+  await page.reload();
   const abandon = page.getByRole('button', {
     name: 'Les abandonner et continuer avec Ana Exemple',
   });
   await expect(page.getByText(/^2 modifications/)).toBeVisible();
-  await expect(other.getByText(/^2 modifications/)).toBeVisible();
 
-  const writing = await holdWriteLock(other, database);
+  const holding = await holdTables(other, database);
+  await other.getByRole('textbox', { name: 'Nouvelle liste' }).fill('Pharmacie');
+  await other.getByRole('button', { name: 'Créer' }).click();
+  await expect.poll(() => isWriting(page, database)).toBe(true);
   await abandon.click();
   await expect.poll(() => isErasureWaiting(page, database)).toBe(true);
-  await addPendingChanges(other, ['Pharmacie']);
-  await writing.evaluate(({ release }) => release());
+  await holding.evaluate(({ release }) => release());
 
   await expect(page.getByText(/^3 modifications/)).toBeVisible();
   expect(await accountDatabases(page)).toEqual([database]);
 
   await abandon.click();
+  // L'autre onglet suit : plus rien des listes d'Ana, puis le nouveau compte.
+  await expect(other.getByRole('listitem')).toHaveCount(0);
+  await other.getByRole('link', { name: 'Mon compte' }).click();
   for (const tab of [page, other]) await expect(tab.getByText(second.email)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
   await expect.poll(() => accountDatabases(page)).toHaveLength(1);

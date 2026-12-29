@@ -1,6 +1,6 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AccountPage, LoginPage, RequireAccount } from '@/features/auth';
-import { HomePage } from '@/features/home';
+import { ListsPage } from '@/features/lists';
 import { AppLayout } from './AppLayout';
 
 export const router = createBrowserRouter([
@@ -11,7 +11,7 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { path: '/', element: <HomePage /> },
+          { path: '/', element: <ListsPage /> },
           { path: '/account', element: <AccountPage /> },
         ],
       },

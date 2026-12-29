@@ -1,12 +1,6 @@
-/** La base du navigateur, lue et remplie directement : aucun écran ne le fait encore. */
+/** La base du navigateur, lue directement : les écrans ne montrent pas tout ce qu'elle garde. */
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures';
-
-interface PendingEntry {
-  rowId: string;
-  op: 'create' | 'update';
-  fields: Record<string, unknown>;
-}
 
 /** Les bases de comptes présentes dans ce navigateur. */
 export function accountDatabases(page: Page) {
@@ -20,32 +14,6 @@ export function accountDatabases(page: Page) {
 async function accountDatabase(page: Page): Promise<string> {
   await expect.poll(() => accountDatabases(page)).toHaveLength(1);
   const [name = ''] = await accountDatabases(page);
-  return name;
-}
-
-/** Ajoute à la file, sans que le moteur de synchro le voie : il ne suit que les écritures de l'app. */
-export async function addToOutbox(page: Page, entries: PendingEntry[]): Promise<string> {
-  const name = await accountDatabase(page);
-  const clientId = crypto.randomUUID();
-  await page.evaluate(
-    async ({ name, clientId, entries }) => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(name);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      const transaction = db.transaction('outbox', 'readwrite');
-      for (const entry of entries) {
-        transaction.objectStore('outbox').add({ clientId, table: 'lists', ...entry });
-      }
-      await new Promise((resolve, reject) => {
-        transaction.oncomplete = resolve;
-        transaction.onerror = reject;
-      });
-      db.close();
-    },
-    { name, clientId, entries },
-  );
   return name;
 }
 
