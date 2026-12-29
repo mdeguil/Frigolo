@@ -1,5 +1,11 @@
 /** Le serveur, vu de l'app : `fetch` répond comme lui à des envois sans refus. Chaque réponse se remplace. */
-import type { PullRequest, PullResponse, PushRequest, PushResponse } from '@frigolo/shared';
+import type {
+  PullRequest,
+  PullResponse,
+  PushEntry,
+  PushRequest,
+  PushResponse,
+} from '@frigolo/shared';
 
 type Answer<Message> = Message | Response | Promise<Message | Response>;
 
@@ -10,9 +16,13 @@ export function createFakeSyncServer() {
     routes: [] as string[],
     pushes: [] as PushRequest[],
     pulls: [] as PullRequest[],
+    /** Les modifications prises en compte. Le serveur ignore un numéro déjà vu pour cet appareil. */
+    applied: [] as PushEntry[],
 
     onPush({ clientId, entries }: PushRequest): Answer<PushResponse> {
-      const lastSeq = Math.max(lastSeqs.get(clientId) ?? 0, ...entries.map(({ seq }) => seq));
+      const known = lastSeqs.get(clientId) ?? 0;
+      server.applied.push(...entries.filter(({ seq }) => seq > known));
+      const lastSeq = Math.max(known, ...entries.map(({ seq }) => seq));
       lastSeqs.set(clientId, lastSeq);
       return { lastSeq, refused: [] };
     },

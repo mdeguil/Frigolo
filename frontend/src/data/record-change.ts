@@ -24,14 +24,14 @@ export async function recordChange(change: Change): Promise<void> {
       if (change.op === 'create') {
         const fields = listCreateSchema.parse(change.fields);
         await db.lists.add({ id: rowId, ...fields, deletedAt: null, version: 0 });
-        await db.outbox.add({ table, rowId, op, fields });
+        await db.outbox.add({ clientId: db.clientId, table, rowId, op, fields });
         return;
       }
       const fields = listUpdateSchema.parse(change.fields);
       const list = await db.lists.get(rowId);
       if (!list || list.deletedAt !== null) return;
       await db.lists.put({ ...list, ...fields });
-      await db.outbox.add({ table, rowId, op, fields });
+      await db.outbox.add({ clientId: db.clientId, table, rowId, op, fields });
     }),
   );
 }

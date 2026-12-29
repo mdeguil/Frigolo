@@ -33,7 +33,14 @@ test('créer ajoute la ligne en version 0 et une entrée', async () => {
     { id, name: 'Courses', createdAt, deletedAt: null, version: 0 },
   ]);
   expect(await db.outbox.toArray()).toEqual([
-    { seq: 1, table: 'lists', rowId: id, op: 'create', fields: { name: 'Courses', createdAt } },
+    {
+      seq: 1,
+      clientId: db.clientId,
+      table: 'lists',
+      rowId: id,
+      op: 'create',
+      fields: { name: 'Courses', createdAt },
+    },
   ]);
 });
 
@@ -44,6 +51,7 @@ test('renommer n’envoie que le nom', async () => {
   expect(await db.lists.get(id)).toMatchObject({ name: 'Marché', createdAt });
   expect((await db.outbox.toArray()).at(-1)).toEqual({
     seq: 2,
+    clientId: db.clientId,
     table: 'lists',
     rowId: id,
     op: 'update',
@@ -96,6 +104,19 @@ test('refuse ce que le serveur refuserait toujours', async () => {
 
   expect(await db.lists.count()).toBe(1);
   expect(await db.outbox.count()).toBe(1);
+});
+
+test('chaque entrée porte l’identifiant de l’ouverture qui l’a écrite', async () => {
+  // Demandée avant que la base soit ouverte.
+  await create();
+  const first = db.clientId;
+  // Dexie rouvre seule la même instance à la lecture suivante.
+  db.close({ disableAutoOpen: false });
+  await update({ name: 'Marché' });
+
+  expect(first).toEqual(expect.any(String));
+  expect(db.clientId).not.toBe(first);
+  expect((await db.outbox.toArray()).map(({ clientId }) => clientId)).toEqual([first, db.clientId]);
 });
 
 test('si la file ne s’écrit pas, la ligne n’est pas changée', async () => {

@@ -26,8 +26,9 @@ async function accountDatabase(page: Page): Promise<string> {
 /** Ajoute à la file, sans que le moteur de synchro le voie : il ne suit que les écritures de l'app. */
 export async function addToOutbox(page: Page, entries: PendingEntry[]): Promise<string> {
   const name = await accountDatabase(page);
+  const clientId = crypto.randomUUID();
   await page.evaluate(
-    async ({ name, entries }) => {
+    async ({ name, clientId, entries }) => {
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(name);
         request.onsuccess = () => resolve(request.result);
@@ -35,7 +36,7 @@ export async function addToOutbox(page: Page, entries: PendingEntry[]): Promise<
       });
       const transaction = db.transaction('outbox', 'readwrite');
       for (const entry of entries) {
-        transaction.objectStore('outbox').add({ table: 'lists', ...entry });
+        transaction.objectStore('outbox').add({ clientId, table: 'lists', ...entry });
       }
       await new Promise((resolve, reject) => {
         transaction.oncomplete = resolve;
@@ -43,7 +44,7 @@ export async function addToOutbox(page: Page, entries: PendingEntry[]): Promise<
       });
       db.close();
     },
-    { name, entries },
+    { name, clientId, entries },
   );
   return name;
 }

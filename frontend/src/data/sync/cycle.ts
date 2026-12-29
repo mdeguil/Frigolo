@@ -68,36 +68,23 @@ async function sendThenReceive(
 }
 
 async function emptyOutbox(db: LocalDatabase, accountId: string): Promise<'done' | SyncFailure> {
-  let isRenewed = false;
   for (;;) {
     // Relue à chaque tour : des écritures ont pu s'ajouter pendant l'envoi.
-    const entries = await db.outbox.orderBy('seq').limit(MAX_PUSH_ENTRIES).toArray();
-    const [first, last] = [entries[0], entries.at(-1)];
-    if (!first || !last) return 'done';
+    const waiting = await db.outbox.orderBy('seq').limit(MAX_PUSH_ENTRIES).toArray();
+    const [first] = waiting;
+    if (!first) return 'done';
 
-    const device = await db.device.get('device');
-    if (!device) throw new Error("L'appareil n'a pas d'identifiant.");
-    const request: PushRequest = {
-      protocol: SYNC_PROTOCOL,
-      accountId,
-      clientId: device.clientId,
-      entries,
-    };
+    // Un envoi n'a qu'un `clientId` : il s'arrête à la première entrée d'une autre ouverture de la base.
+    const { clientId } = first;
+    const end = waiting.findIndex((entry) => entry.clientId !== clientId);
+    const entries = end < 0 ? waiting : waiting.slice(0, end);
+    const request: PushRequest = { protocol: SYNC_PROTOCOL, accountId, clientId, entries };
     const result = await push(request);
     if (!result.ok) return result.failure;
 
-    const { lastSeq } = result.data;
-    if (lastSeq > last.seq) {
-      // La base locale vient d'une ancienne copie : le serveur a pris ces entrées pour des entrées déjà
-      // reçues, et les a ignorées. Elles repartent sous un nouvel identifiant.
-      if (isRenewed) return 'failed';
-      isRenewed = true;
-      await db.device.update('device', { clientId: crypto.randomUUID() });
-      continue;
-    }
     // Sans avancée, la même file repartirait sans fin.
-    if (lastSeq < first.seq) return 'failed';
-    await applyPushResponse(db, result.data);
+    if (result.data.lastSeq < first.seq) return 'failed';
+    await applyPushResponse(db, request, result.data);
   }
 }
 

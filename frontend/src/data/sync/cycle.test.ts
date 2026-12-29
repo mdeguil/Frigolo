@@ -39,13 +39,12 @@ afterEach(async () => {
 const run = () => runCycle(db, accountId);
 const failWith = (status: number) => Response.json({ error: 'raison' }, { status });
 
-function create(rowId: string = crypto.randomUUID()) {
-  return recordChange({
-    table: 'lists',
-    rowId,
-    op: 'create',
-    fields: { name: 'Courses', createdAt },
-  });
+function create(rowId: string = crypto.randomUUID(), name = 'Courses') {
+  return recordChange({ table: 'lists', rowId, op: 'create', fields: { name, createdAt } });
+}
+
+function rename(name: string) {
+  return recordChange({ table: 'lists', rowId: id, op: 'update', fields: { name } });
 }
 
 function row(changes: Partial<ListRow> = {}): ListRow {
@@ -54,6 +53,7 @@ function row(changes: Partial<ListRow> = {}): ListRow {
 
 const entry = (seq: number): OutboxEntry => ({
   seq,
+  clientId: '00000000-0000-4000-8000-0000000000aa',
   table: 'lists',
   rowId: crypto.randomUUID(),
   op: 'update',
@@ -63,13 +63,14 @@ const fill = (count: number) =>
   db.outbox.bulkAdd(Array.from({ length: count }, (_, index) => entry(index + 1)));
 
 const seqs = (request: PushRequest | undefined) => request?.entries.map(({ seq }) => seq);
+const clientIds = () => server.pushes.map(({ clientId }) => clientId);
+const appliedNames = () => server.applied.map(({ fields }) => fields.name);
 const pendingSeqs = () => db.outbox.toCollection().primaryKeys();
 const device = async () => (await db.device.get('device')) ?? expect.fail('Pas d’appareil');
 
 describe('envoyer', () => {
   test('vide la file par lots de 100, puis reçoit', async () => {
     await fill(250);
-    const { clientId } = await device();
 
     expect(await run()).toBe('done');
 
@@ -77,7 +78,7 @@ describe('envoyer', () => {
     expect(server.pushes.map(({ entries }) => entries.length)).toEqual([100, 100, 50]);
     expect(server.pushes.flatMap(seqs)).toEqual(Array.from({ length: 250 }, (_, n) => n + 1));
     for (const request of server.pushes) {
-      expect(request).toMatchObject({ protocol: 1, accountId, clientId });
+      expect(request).toMatchObject({ protocol: 1, accountId, clientId: entry(1).clientId });
     }
     expect(await db.outbox.count()).toBe(0);
   });
@@ -148,11 +149,63 @@ describe('envoyer', () => {
   });
 });
 
-describe('base restaurée d’une ancienne copie', () => {
-  test('la file repart en entier sous un nouvel identifiant d’appareil', async () => {
+/**
+ * Copie la base. La fonction rendue la remet dans cet état, compteur compris, comme une coupure de courant
+ * qui annule les dernières écritures : l'app s'ouvre ensuite à nouveau.
+ */
+async function copyDatabase({ lastSeq }: { lastSeq: number }) {
+  const lists = await db.lists.toArray();
+  const entries = await db.outbox.toArray();
+  const state = await device();
+  return async () => {
+    closeLocalDatabase();
+    await Dexie.delete(db.name);
+    db = openLocalDatabase(accountId);
+    await db.lists.bulkAdd(lists);
+    await db.device.put(state);
+    // Un numéro donné à la main fait avancer le compteur, même si l'entrée ne reste pas.
+    await db.outbox.delete(await db.outbox.add(entry(lastSeq)));
+    await db.outbox.bulkAdd(entries);
+  };
+}
+
+describe('la base locale revient en arrière', () => {
+  test('une modification déjà envoyée ne recouvre pas la suivante', async () => {
     await create(id);
-    const { clientId } = await device();
-    // Le serveur a déjà vu 10 modifications de cet appareil : il a ignoré celle-ci.
+    await run();
+    await rename('Marché');
+    const rewind = await copyDatabase({ lastSeq: 2 });
+    await run();
+    await rename('Drive');
+    await run();
+
+    await rewind();
+    expect(await pendingSeqs()).toEqual([2]);
+    expect(await run()).toBe('done');
+
+    expect(appliedNames()).toEqual(['Courses', 'Marché', 'Drive']);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('les écritures qui reprennent des numéros déjà envoyés partent toutes', async () => {
+    for (let seq = 1; seq <= 3; seq += 1) await create();
+    await run();
+    const rewind = await copyDatabase({ lastSeq: 3 });
+    for (let seq = 4; seq <= 10; seq += 1) await create();
+    await run();
+
+    await rewind();
+    const names = Array.from({ length: 8 }, (_, index) => `Hors ligne ${index + 4}`);
+    for (const name of names) await create(undefined, name);
+    expect(await pendingSeqs()).toEqual([4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(await run()).toBe('done');
+
+    expect(appliedNames().slice(10)).toEqual(names);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('la réponse vaut aussi pour une entrée dont le serveur a déjà vu la suite', async () => {
+    await create(id);
     const answer = hold({
       lastSeq: 10,
       refused: [{ seq: 1, table: 'lists', rowId: id, reason: 'invalid' as const, row: null }],
@@ -165,24 +218,77 @@ describe('base restaurée d’une ancienne copie', () => {
 
     expect(await cycle).toBe('done');
 
-    expect(server.routes).toEqual(['push', 'push', 'pull']);
-    expect(server.pushes.map(seqs)).toEqual([[1], [1, 2]]);
-    const renewed = (await device()).clientId;
-    expect(renewed).not.toBe(clientId);
-    expect(server.pushes.map((request) => request.clientId)).toEqual([clientId, renewed]);
-    // Rien de la première réponse n'est appliqué.
-    expect(await db.refused.count()).toBe(0);
-    expect(await db.lists.count()).toBe(2);
+    // Écrite pendant l'envoi, la seconde n'en faisait pas partie : elle part à son tour.
+    expect(server.pushes.map(seqs)).toEqual([[1], [2]]);
+    expect(await db.refused.count()).toBe(1);
+    expect(await db.lists.toCollection().primaryKeys()).toEqual([otherId]);
+  });
+});
+
+test('les données du site sont effacées pendant l’envoi : l’ancienne réponse ne vide pas la nouvelle file', async () => {
+  await create(id, 'Ancienne');
+  const answer = hold({
+    lastSeq: 1,
+    refused: [{ seq: 1, table: 'lists', rowId: id, reason: 'invalid' as const, row: null }],
+  });
+  vi.spyOn(server, 'onPush').mockReturnValueOnce(answer.answer);
+  const cycle = run();
+  await vi.waitFor(() => expect(server.pushes).toHaveLength(1));
+
+  // Comme Dexie quand le navigateur ferme la base : la même instance se rouvrira à la prochaine lecture.
+  db.close({ disableAutoOpen: false });
+  await Dexie.delete(db.name);
+  await create(otherId, 'Nouvelle');
+  expect(await pendingSeqs()).toEqual([1]);
+  answer.arrive();
+
+  expect(await cycle).toBe('done');
+  expect(server.pushes.map(seqs)).toEqual([[1], [1]]);
+  expect(appliedNames()).toEqual(['Nouvelle']);
+  expect(await db.refused.count()).toBe(0);
+});
+
+describe('un envoi ne contient que les entrées d’une même ouverture de la base', () => {
+  test('deux onglets écrivent tour à tour', async () => {
+    await create(undefined, 'Ici 1');
+    vi.resetModules();
+    const otherTab = await import('../local-database');
+    otherTab.openLocalDatabase(accountId);
+    const { recordChange: recordInOtherTab } = await import('../record-change');
+    await recordInOtherTab({
+      table: 'lists',
+      rowId: crypto.randomUUID(),
+      op: 'create',
+      fields: { name: 'Ailleurs', createdAt },
+    });
+    otherTab.closeLocalDatabase();
+    await create(undefined, 'Ici 2');
+    await create(undefined, 'Ici 3');
+
+    expect(await run()).toBe('done');
+
+    expect(server.pushes.map(seqs)).toEqual([[1], [2], [3, 4]]);
+    const [here, elsewhere] = clientIds();
+    expect(elsewhere).not.toBe(here);
+    expect(clientIds()).toEqual([here, elsewhere, here]);
+    expect(appliedNames()).toEqual(['Ici 1', 'Ailleurs', 'Ici 2', 'Ici 3']);
   });
 
-  test('une seule fois par cycle', async () => {
-    await create();
-    vi.spyOn(server, 'onPush').mockReturnValue({ lastSeq: 10, refused: [] });
+  test('plusieurs ouvertures hors ligne partent dans l’ordre', async () => {
+    await create(id, 'Lundi');
+    for (const name of ['Mardi', 'Mercredi']) {
+      closeLocalDatabase();
+      db = openLocalDatabase(accountId);
+      await rename(name);
+      await rename(`${name} soir`);
+    }
 
-    expect(await run()).toBe('failed');
+    expect(await run()).toBe('done');
 
-    expect(server.routes).toEqual(['push', 'push']);
-    expect(await db.outbox.count()).toBe(1);
+    expect(server.pushes.map(seqs)).toEqual([[1], [2, 3], [4, 5]]);
+    expect(new Set(clientIds()).size).toBe(3);
+    expect(appliedNames()).toEqual(['Lundi', 'Mardi', 'Mardi soir', 'Mercredi', 'Mercredi soir']);
+    expect(await db.outbox.count()).toBe(0);
   });
 });
 

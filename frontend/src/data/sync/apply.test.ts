@@ -1,5 +1,12 @@
 import 'fake-indexeddb/auto';
-import type { ListRow, PullRequest, PullResponse, PushResponse } from '@frigolo/shared';
+import {
+  type ListRow,
+  type PullRequest,
+  type PullResponse,
+  type PushRequest,
+  type PushResponse,
+  SYNC_PROTOCOL,
+} from '@frigolo/shared';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { closeLocalDatabase, type LocalDatabase, openLocalDatabase } from '../local-database';
@@ -27,6 +34,12 @@ function create(rowId = id, name = 'Courses') {
 
 function update(fields: { name?: string; deletedAt?: string }) {
   return recordChange({ table: 'lists', rowId: id, op: 'update', fields });
+}
+
+/** L'envoi de tout ce qui attend dans la file. */
+async function send(): Promise<PushRequest> {
+  const entries = await db.outbox.toArray();
+  return { protocol: SYNC_PROTOCOL, accountId: otherId, clientId: db.clientId, entries };
 }
 
 /** « Courses » connue du serveur, sans rien en attente. */
@@ -59,7 +72,7 @@ test('les entrées jusqu’à lastSeq quittent la file, les suivantes restent', 
   await update({ name: 'Marché' });
   await update({ name: 'Primeur' });
 
-  await applyPushResponse(db, { lastSeq: 2, refused: [] });
+  await applyPushResponse(db, await send(), { lastSeq: 2, refused: [] });
 
   expect(await db.outbox.toArray()).toMatchObject([{ seq: 3 }]);
   expect(await db.lists.get(id)).toMatchObject({ name: 'Primeur', version: 0 });
@@ -70,7 +83,7 @@ test('un refus remet l’état du serveur et laisse un seul message', async () =
   await update({ name: 'Courses' });
   await update({ deletedAt });
 
-  await applyPushResponse(db, {
+  await applyPushResponse(db, await send(), {
     lastSeq: 2,
     refused: [refusal(1, 'invalid', null), refusal(2, 'not-found', null)],
   });
@@ -85,7 +98,10 @@ test('un refus ne touche ni la version ni la modification encore en attente', as
   await update({ name: 'Marché' });
   await update({ deletedAt });
 
-  await applyPushResponse(db, { lastSeq: 1, refused: [refusal(1, 'invalid', row('Épicerie'))] });
+  await applyPushResponse(db, await send(), {
+    lastSeq: 1,
+    refused: [refusal(1, 'invalid', row('Épicerie'))],
+  });
 
   expect(await db.lists.get(id)).toEqual({
     id,
@@ -101,14 +117,33 @@ test('un refus ne touche ni la version ni la modification encore en attente', as
 test('la même réponse appliquée deux fois ne laisse qu’un message', async () => {
   await synced();
   await update({ name: 'Marché' });
+  const sent = await send();
   const response = { lastSeq: 1, refused: [refusal(1, 'invalid', row('Courses'))] };
 
-  await applyPushResponse(db, response);
+  await applyPushResponse(db, sent, response);
   await update({ name: 'Primeur' });
-  await applyPushResponse(db, response);
+  await applyPushResponse(db, sent, response);
 
   expect(await db.refused.count()).toBe(1);
   expect(await db.lists.get(id)).toMatchObject({ name: 'Primeur' });
+});
+
+test('ce qui ne faisait pas partie de l’envoi n’est pas touché', async () => {
+  await create();
+  await create(otherId, 'Bricolage');
+  const both = await send();
+  const response = { lastSeq: 2, refused: [refusal(1, 'invalid', null)] };
+
+  // Les mêmes numéros, redonnés par une autre ouverture de la base.
+  await applyPushResponse(db, { ...both, clientId: crypto.randomUUID() }, response);
+  expect(await db.outbox.count()).toBe(2);
+
+  // Une entrée ajoutée depuis l'envoi.
+  await applyPushResponse(db, { ...both, entries: both.entries.slice(1) }, response);
+  expect(await db.outbox.toArray()).toMatchObject([{ seq: 1 }]);
+
+  expect(await db.refused.count()).toBe(0);
+  expect(await db.lists.count()).toBe(2);
 });
 
 test('recevoir ajoute les listes et note l’heure', async () => {

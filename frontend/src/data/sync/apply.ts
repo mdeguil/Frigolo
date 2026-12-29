@@ -1,5 +1,11 @@
 /** Applique les réponses du serveur à la base locale. */
-import type { ListRow, PullRequest, PullResponse, PushResponse } from '@frigolo/shared';
+import type {
+  ListRow,
+  PullRequest,
+  PullResponse,
+  PushRequest,
+  PushResponse,
+} from '@frigolo/shared';
 import type { ListRecord, LocalDatabase } from '../local-database';
 
 function pendingEntries(db: LocalDatabase, rowId: string) {
@@ -16,13 +22,19 @@ async function putServerState(db: LocalDatabase, state: ListRow, version: number
 
 export async function applyPushResponse(
   db: LocalDatabase,
+  { clientId, entries }: PushRequest,
   { lastSeq, refused }: PushResponse,
 ): Promise<void> {
   await db.transaction('rw', db.lists, db.outbox, db.refused, async () => {
+    // Le numéro ne suffit pas : depuis l'envoi, la base a pu renaître vide et le redonner.
+    const received = await db.outbox
+      .where('seq')
+      .anyOf(entries.map(({ seq }) => seq))
+      .filter((entry) => entry.clientId === clientId && entry.seq <= lastSeq)
+      .primaryKeys();
     // Un refus dont l'entrée a déjà quitté la file a déjà été traité.
-    const sent = await db.outbox.bulkGet(refused.map(({ seq }) => seq));
-    const fresh = refused.filter((_, index) => sent[index]);
-    await db.outbox.where('seq').belowOrEqual(lastSeq).delete();
+    const fresh = refused.filter(({ seq }) => received.includes(seq));
+    await db.outbox.bulkDelete(received);
 
     // Un seul message par liste : le premier refus.
     const handled = new Set<string>();

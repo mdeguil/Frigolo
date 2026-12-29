@@ -28,25 +28,51 @@ async function openInAnotherTab(accountId: string) {
   return otherTab.openLocalDatabase(accountId);
 }
 
-test('l’identifiant de l’appareil est créé une fois et gardé à la réouverture', async () => {
-  const first = await openLocalDatabase('ana').device.get('device');
-  closeLocalDatabase();
-  const second = await openLocalDatabase('ana').device.get('device');
+test('l’état de l’appareil est gardé à la réouverture', async () => {
+  const initial = { key: 'device', link: 'idle', pulledAt: null };
+  expect(await openLocalDatabase('ana').device.toArray()).toEqual([initial]);
+  await getLocalDatabase().device.update('device', { link: 'failed' });
 
-  expect(first).toEqual({
-    key: 'device',
-    clientId: expect.stringMatching(/^[0-9a-f-]{36}$/),
-    link: 'idle',
-    pulledAt: null,
+  closeLocalDatabase();
+
+  expect(await openLocalDatabase('ana').device.toArray()).toEqual([{ ...initial, link: 'failed' }]);
+});
+
+test('chaque ouverture de la base a son identifiant d’envoi, même si Dexie la rouvre seule', async () => {
+  const database = openLocalDatabase('ana');
+  await database.lists.count();
+  const first = database.clientId;
+  await database.lists.count();
+  expect(database.clientId).toBe(first);
+
+  // Après une page restaurée, ou des données du site effacées : la même instance se rouvre.
+  database.close({ disableAutoOpen: false });
+  await database.lists.count();
+  const second = database.clientId;
+
+  closeLocalDatabase();
+  const reopened = openLocalDatabase('ana');
+  await reopened.lists.count();
+
+  for (const clientId of [first, second, reopened.clientId]) {
+    expect(clientId).toMatch(/^[0-9a-f-]{36}$/);
+  }
+  expect(new Set([first, second, reopened.clientId]).size).toBe(3);
+});
+
+test('une écriture n’est annoncée finie qu’une fois sur le disque', async () => {
+  const transaction = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  await openLocalDatabase('ana').device.update('device', { link: 'failed' });
+
+  expect(transaction).toHaveBeenLastCalledWith(expect.anything(), 'readwrite', {
+    durability: 'strict',
   });
-  expect(second).toEqual(first);
 });
 
 test('deux comptes ont deux bases', async () => {
-  const ana = await openLocalDatabase('ana').device.get('device');
-  const ben = await openLocalDatabase('ben').device.get('device');
+  await openLocalDatabase('ana').open();
+  await openLocalDatabase('ben').open();
 
-  expect(ben?.clientId).not.toBe(ana?.clientId);
   expect((await Dexie.getDatabaseNames()).sort()).toEqual(['frigolo-ana', 'frigolo-ben']);
 });
 
@@ -304,6 +330,7 @@ describe('compter ce qui attend', () => {
     const { outbox } = openLocalDatabase('ana');
     await outbox.bulkAdd(
       ['Courses', 'Marché'].map((name) => ({
+        clientId: crypto.randomUUID(),
         table: 'lists' as const,
         rowId: crypto.randomUUID(),
         op: 'update' as const,

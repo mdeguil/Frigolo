@@ -12,6 +12,8 @@ export interface ListRecord extends ListRow {
 
 export interface OutboxEntry {
   seq: number;
+  /** Celui de la base ouverte au moment de l'écriture. */
+  clientId: string;
   table: 'lists';
   rowId: string;
   op: 'create' | 'update';
@@ -29,7 +31,6 @@ export type SyncLink =
 
 export interface DeviceState {
   key: 'device';
-  clientId: string;
   link: SyncLink;
   pulledAt: string | null;
 }
@@ -39,6 +40,12 @@ export type LocalDatabase = Dexie & {
   outbox: EntityTable<OutboxEntry, 'seq'>;
   refused: EntityTable<RefusedChange, 'id'>;
   device: EntityTable<DeviceState, 'key'>;
+  /**
+   * Avec `seq`, l'identité d'une modification pour le serveur, qui ignore celles déjà vues. Tiré au hasard à
+   * chaque ouverture, jamais relu du disque : si la base revient en arrière ou renaît vide, ses numéros
+   * resservent, et une nouvelle modification passerait pour une ancienne.
+   */
+  clientId: string;
 };
 
 /**
@@ -56,7 +63,9 @@ const ERASURE_TIMEOUT = 2_000;
 let current: LocalDatabase | undefined;
 
 function createDatabase(name: string): LocalDatabase {
-  const db = new Dexie(name) as LocalDatabase;
+  // `strict` : sans lui, Chrome annonce une écriture finie avant qu'elle soit sur le disque, et une coupure
+  // de courant l'annule.
+  const db = new Dexie(name, { chromeTransactionDurability: 'strict' }) as LocalDatabase;
   db.version(1).stores({
     lists: 'id',
     outbox: '++seq, [table+rowId]',
@@ -64,10 +73,16 @@ function createDatabase(name: string): LocalDatabase {
     device: 'key',
   });
   db.on('populate', (transaction) => {
-    transaction
-      .table('device')
-      .add({ key: 'device', clientId: crypto.randomUUID(), link: 'idle', pulledAt: null });
+    transaction.table('device').add({ key: 'device', link: 'idle', pulledAt: null });
   });
+  // `true` : à chaque ouverture, même quand Dexie rouvre seule cette instance.
+  db.on(
+    'ready',
+    () => {
+      db.clientId = crypto.randomUUID();
+    },
+    true,
+  );
   // Un autre onglet efface la base. Sans `return false`, Dexie la recréerait vide.
   db.on('versionchange', () => {
     db.close();

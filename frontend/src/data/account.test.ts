@@ -128,10 +128,16 @@ function holdWriteLock(account: typeof ana) {
 
 /** Ajoute des modifications en attente au compte affiché. */
 async function addPendingChanges(count: number) {
-  const { outbox } = await localDatabase();
+  const { outbox, clientId } = await localDatabase();
   for (let added = 0; added < count; added += 1) {
     const rowId = crypto.randomUUID();
-    await outbox.add({ table: 'lists', rowId, op: 'update', fields: { name: 'Courses' } });
+    await outbox.add({
+      clientId,
+      table: 'lists',
+      rowId,
+      op: 'update',
+      fields: { name: 'Courses' },
+    });
   }
 }
 

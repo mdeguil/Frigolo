@@ -211,8 +211,11 @@ Aucun écran n'écrit encore de liste.
   le serveur a reçu.
 - Session expirée ou autre compte connecté : la session est relue une fois, et le moteur attend qu'elle
   redevienne active. Version trop ancienne : il s'arrête jusqu'au rechargement et cherche une mise à jour.
-- Si le serveur a déjà reçu plus de modifications que l'appareil n'en a envoyé, la base locale vient d'une
-  ancienne copie : la file repart en entier sous un nouvel identifiant d'appareil.
+- Le serveur reconnaît une modification déjà reçue à son numéro et à l'identifiant (`clientId`) qui
+  l'accompagne. Cet identifiant est tiré au hasard à chaque ouverture de la base, et gardé avec chaque
+  modification. Si la base revient en arrière (coupure de courant, ancienne copie), une modification déjà
+  envoyée est donc ignorée, et une nouvelle ne passe jamais pour une ancienne. Un envoi ne contient que des
+  modifications d'une même ouverture, 100 au plus.
 - L'état (`syncing`, `idle`, `unreachable`…) est écrit dans la table `device`, que lisent tous les onglets.
 
 La [conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md) explique ces choix.
