@@ -41,7 +41,7 @@ test('lance la connexion et désactive le bouton', async () => {
 
   await userEvent.click(button());
 
-  expect(signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/');
+  expect(signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/', undefined);
   expect(button().disabled).toBe(true);
 });
 
@@ -130,6 +130,28 @@ test('renvoie vers l’accueil quand le compte est actif', () => {
   renderAt('/login');
 
   expect(screen.getByText('Accueil protégé')).toBeTruthy();
+});
+
+const switching = {
+  status: 'switching',
+  account,
+  next: { id: '2', name: 'Ben Exemple', email: 'ben@example.com' },
+  pendingCount: 2,
+} as const;
+
+test('renvoie vers le choix du compte quand des modifications attendent', () => {
+  vi.mocked(getAccountState).mockReturnValue(switching);
+  renderAt('/login');
+
+  expect(screen.getByText('Accueil protégé')).toBeTruthy();
+});
+
+test('garde une issue vers le choix du compte après une connexion annulée', () => {
+  vi.mocked(getAccountState).mockReturnValue(switching);
+  renderAt('/login?error=access_denied');
+
+  expect(screen.getByRole('alert').textContent).toBe('Connexion annulée.');
+  expect(homeLink()).toBeTruthy();
 });
 
 test.each(['unknown', 'expired'] as const)('reste affichée avec une session %s', (session) => {

@@ -126,7 +126,7 @@ test('demande de se reconnecter quand la connexion est trop ancienne', async () 
 
   await click('Se reconnecter');
 
-  expect(signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/account');
+  expect(signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/account', undefined);
 });
 
 test('ne supprime pas le compte arrivé pendant la confirmation', async () => {
