@@ -128,8 +128,17 @@ describe('GET /api/sync/events', () => {
     const device = new AbortController();
     devices.push(device);
     const response = await fetch(url, { headers: user.headers, signal: device.signal });
-    return { response, next: blocks(response), leave: () => device.abort() };
+    const next = blocks(response);
+    // Le bloc d'ouverture doit arriver tout de suite, pas avec le premier signal des 25 s.
+    const opening = await Promise.race([next(), delay(1000).then(() => 'rien')]);
+    return { response, opening, next, leave: () => device.abort() };
   }
+
+  test('livre un premier bloc dès l’ouverture, sans aucune annonce', async () => {
+    const { opening } = await open(ana);
+
+    expect(opening).toBe(': ouvert');
+  });
 
   test('prévient tous les appareils d’un compte, sans nom ni contenu', async () => {
     const phone = await open(ana);
@@ -172,6 +181,24 @@ describe('GET /api/sync/events', () => {
 
     expect((await push(ana, entry)).status).toBe(200);
     expect(await staying.next()).toBe(announced(entry.rowId, 1));
+  });
+
+  test('annonce à un appareil parti mais pas encore retiré, sans dommage', async () => {
+    const gone = await open(ana);
+    const staying = await open(ana);
+
+    gone.leave();
+    // Aussitôt : le serveur n'a pas encore vu le départ.
+    hub.announce([{ id: 'liste', version: 1, memberIds: [ana.user.id] }]);
+    expect(left).not.toHaveBeenCalled();
+    const entry = createEntry(1, 'Courses');
+
+    expect((await push(ana, entry)).status).toBe(200);
+    expect(await staying.next()).toBe(announced('liste', 1));
+    expect(await staying.next()).toBe(announced(entry.rowId, 1));
+    expect((await fetch(new URL('/api/health', url))).status).toBe(200);
+    // Le test dure jusqu'au retrait : une erreur venue avec le départ le fait échouer.
+    await vi.waitFor(() => expect(left).toHaveBeenCalledOnce());
   });
 
   test('termine les flux à la fermeture du hub, et le serveur s’arrête aussitôt', async () => {
@@ -236,6 +263,7 @@ describe('durée d’un flux', () => {
 
   test('envoie un commentaire toutes les 25 secondes', async () => {
     const next = await open();
+    expect(await next()).toBe(': ouvert');
     const first = next();
     const received = vi.fn();
     void first.then(received);
@@ -262,7 +290,8 @@ describe('durée d’un flux', () => {
     await reading;
 
     expect(left).toHaveBeenCalledOnce();
-    expect(comments).toBe(35);
+    // Un à l'ouverture, puis un toutes les 25 s.
+    expect(comments).toBe(36);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

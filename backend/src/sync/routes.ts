@@ -106,6 +106,9 @@ export function syncRoutes({ db, auth, appUrl, hub }: SyncOptions): Hono {
       const unsubscribe = hub.subscribe(session.user.id, (announcement) => {
         void stream.writeSSE({ event: 'list', data: JSON.stringify(announcement) });
       });
+      // Après l'abonnement, pour ne perdre aucune annonce. Ce premier octet ouvre le flux côté
+      // navigateur : le proxy de Vite retient les en-têtes jusqu'à lui.
+      void stream.write(COMMENT);
       const keepAlive = setInterval(() => void stream.write(COMMENT), KEEP_ALIVE_MS);
       const expiry = setTimeout(end, MAX_STREAM_MS);
       stream.onAbort(end);

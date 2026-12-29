@@ -17,15 +17,15 @@ async function listen(fetchHandler: () => Response | Promise<Response>) {
 }
 
 describe('stopServer', () => {
-  test('ferme le hub, puis le serveur', async () => {
+  test('ferme le hub avant le serveur', async () => {
     const { server } = await listen(() => new Response('ok'));
     const hub = createHub();
     const hubClosed = vi.fn();
-    hub.onClose(hubClosed);
+    hub.onClose(() => hubClosed({ listening: server.listening }));
 
     await new Promise<void>((resolve) => stopServer(server, hub, resolve));
 
-    expect(hubClosed).toHaveBeenCalledOnce();
+    expect(hubClosed.mock.calls).toEqual([[{ listening: true }]]);
     expect(server.listening).toBe(false);
   });
 
