@@ -159,8 +159,10 @@ Une suppression est une modification de `deleted_at`. L'écran se met à jour to
 
 ### Envoyer : `POST /api/sync/push`
 
-L'appareil envoie son `clientId` (un UUID par base locale) et ses entrées dans l'ordre, par lots de 100 au
-plus. Le serveur traite le lot dans une transaction :
+L'appareil envoie ses entrées dans l'ordre, par lots de 100 au plus. Chaque lot porte un `clientId`, un UUID
+tiré à chaque ouverture de la base locale et gardé avec chaque entrée : si la base revient en arrière après une
+coupure de courant, une nouvelle modification n'est jamais prise pour une ancienne. Le serveur traite le lot
+dans une transaction :
 
 1. il verrouille la ligne `sync_clients` de l'appareil, et ignore toute entrée dont `seq` est déjà
    traité. Un envoi répété après une coupure n'est donc jamais appliqué deux fois ;

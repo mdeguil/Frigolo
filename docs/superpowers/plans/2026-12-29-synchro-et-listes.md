@@ -346,7 +346,7 @@ export interface ListRecord extends ListRow { version: number } // 0 tant que le
 export interface OutboxEntry { seq: number; table: 'lists'; rowId: string; op: 'create' | 'update'; fields: Record<string, unknown> }
 export interface RefusedChange { id: number; label: string; reason: RefusalReason }
 export type SyncLink = 'syncing' | 'idle' | 'unreachable' | 'failed' | 'signed-out' | 'update-required';
-export interface DeviceState { key: 'device'; clientId: string; link: SyncLink; pulledAt: string | null }
+export interface DeviceState { key: 'device'; link: SyncLink; pulledAt: string | null } // clientId : dans chaque entrée de la file
 export type LocalDatabase; // Dexie : lists 'id', outbox '++seq, [table+rowId]', refused '++id', device 'key'
 
 export function openLocalDatabase(accountId: string): LocalDatabase; // devient la base courante
@@ -376,7 +376,7 @@ test('un onglet qui efface la base ne la voit pas renaître', async () => {
 });
 ```
 
-Aussi : `clientId` créé une fois et gardé à la réouverture ; deux comptes, deux bases ; `deleteOtherLocalDatabases`
+Aussi : un nouveau `clientId` à chaque ouverture, gardé avec chaque entrée ; deux comptes, deux bases ; `deleteOtherLocalDatabases`
 n'efface que les bases `frigolo-` des autres comptes.
 
 `recordChange` :
@@ -525,7 +525,7 @@ export function settlePendingChanges(): Promise<number>;
 | `lastSeq` plus petit que la première entrée envoyée | `failed`, un seul appel : pas de boucle |
 | Pull | envoie toutes les listes locales, sauf celles en version 0 qui ont des modifications en attente |
 | Liste créée ici, envoyée, puis supprimée ailleurs avant le premier pull | elle disparaît |
-| `lastSeq` plus grand que la dernière entrée envoyée (base locale restaurée d'une ancienne copie) | file gardée, nouveau `clientId`, nouvel envoi |
+| Base locale restaurée d'une ancienne copie | une entrée déjà reçue n'est pas appliquée deux fois ; une nouvelle, écrite sous un nouveau `clientId`, l'est toujours |
 | Deux cycles demandés en même temps | l'un après l'autre, jamais mêlés |
 
 | Cas (`engine`) | Attendu |
