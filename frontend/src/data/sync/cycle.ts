@@ -14,7 +14,10 @@ interface TurnOptions {
   signal?: AbortSignal;
 }
 
-/** Rejette si la base vient d'être effacée, ou sans verrou dans ce navigateur : le moteur attend le prochain déclencheur. */
+/**
+ * Rejette si la base vient d'être effacée, ou sans verrou dans ce navigateur : le moteur attend le
+ * prochain déclencheur.
+ */
 export function runCycle(
   db: LocalDatabase,
   accountId: string,
