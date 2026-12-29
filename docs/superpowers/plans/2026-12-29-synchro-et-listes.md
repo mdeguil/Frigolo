@@ -269,6 +269,7 @@ test('des envois simultanés ne perdent rien', async () => {
 | version en retard | la liste |
 | version en retard, liste supprimée | la liste, `deletedAt` rempli |
 | version plus haute que celle du serveur (sauvegarde restaurée) | la liste |
+| version 0 (créée ici, jamais reçue), liste vivante ou supprimée depuis | la liste |
 | liste de Ben, ou inconnue | son identifiant dans `removed`, sans aucun contenu |
 
 - [ ] **Étape 2 : vérifier l'échec,** avec `npm run db:test`.
@@ -277,7 +278,8 @@ test('des envois simultanés ne perdent rien', async () => {
   2. verrouiller toutes les listes touchées en une requête, triées par `id` : deux envois croisés ne se bloquent pas ;
   3. appliquer dans l'ordre les entrées dont `seq > last_seq`, par une table de correspondance `{ lists: listsSync }` ;
   4. rendre les nouveaux refus, plus ceux retenus dont le `seq` est renvoyé, chacun avec `read` fait en fin de lot ;
-  5. enregistrer `last_seq` et les refus rendus. Les plus anciens sont oubliés : l'appareil les a déjà reçus.
+  5. s'il y avait du nouveau, enregistrer `last_seq` et les refus rendus. Les plus anciens sont oubliés : l'appareil les
+     a déjà reçus. Un envoi sans rien de nouveau n'écrit rien : arrivé en retard, il effacerait un refus plus récent.
 - [ ] **Étape 4 : écrire `readPull`,** dans une transaction `repeatable read`, `read only` : la liste et sa version
   viennent d'une même vue de la base.
 - [ ] **Étape 5 : écrire les routes.** Session lue par `auth.api.getSession({ headers })`.
@@ -521,7 +523,10 @@ export function settlePendingChanges(): Promise<number>;
 | Une écriture pendant l'envoi | envoyée avant le pull |
 | Le deuxième envoi échoue | les 100 premières entrées sont parties, les autres restent ; pas de pull |
 | `lastSeq` plus petit que la première entrée envoyée | `failed`, un seul appel : pas de boucle |
-| Pull | envoie seulement les listes dont `version > 0` |
+| Pull | envoie toutes les listes locales, sauf celles en version 0 qui ont des modifications en attente |
+| Liste créée ici, envoyée, puis supprimée ailleurs avant le premier pull | elle disparaît |
+| `lastSeq` plus grand que la dernière entrée envoyée (base locale restaurée d'une ancienne copie) | file gardée, nouveau `clientId`, nouvel envoi |
+| Deux cycles demandés en même temps | l'un après l'autre, jamais mêlés |
 
 | Cas (`engine`) | Attendu |
 | --- | --- |
@@ -541,9 +546,9 @@ Elles seront perdues. », boutons « Annuler » (focus) et « Se déconnecter qu
 - [ ] **Étape 3 : écrire.**
   - Les écritures de tous les onglets se voient par `liveQuery(() => db.outbox.count())` : aucune feature n'appelle la
     synchro.
-  - `navigator.locks` : un seul onglet visible synchronise. Il rend le verrou quand il passe en arrière-plan, après le
-    cycle en cours. Le verrou évite seulement du travail en double : la justesse vient de `seq` côté serveur et des
-    transactions côté appareil. Sans `navigator.locks`, le moteur tourne sans verrou.
+  - `navigator.locks` : un verrou entoure chaque cycle entier, envoi et réception, dernier envoi avant déconnexion
+    compris. Il est obligatoire : deux cycles mêlés laisseraient une ancienne valeur sous une version à jour. Seuls les
+    onglets visibles lancent des cycles.
   - `EventSource` se ferme pour de bon après un 401 : après chaque cycle réussi, rouvrir le flux s'il est fermé.
   - `DatabaseClosedError` arrête le moteur sans message : la base vient d'être effacée.
   - Au démarrage, demander `navigator.storage.persist()` sans attendre la réponse.
