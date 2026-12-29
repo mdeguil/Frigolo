@@ -15,7 +15,7 @@ afterEach(async () => {
 
 test('lit l’état de la synchro et compte ce qui attend', async () => {
   const db = openLocalDatabase('ana');
-  expect(await getSyncStatus()).toEqual({ link: 'idle', pending: 0 });
+  expect(await getSyncStatus()).toEqual({ link: 'syncing', pending: 0 });
 
   const entry = { clientId: 'c', table: 'lists', rowId: '1', op: 'update', fields: {} } as const;
   await db.outbox.bulkAdd([entry, entry] as never);

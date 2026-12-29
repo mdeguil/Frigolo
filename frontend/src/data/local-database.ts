@@ -73,7 +73,7 @@ function createDatabase(name: string): LocalDatabase {
     device: 'key',
   });
   db.on('populate', (transaction) => {
-    transaction.table('device').add({ key: 'device', link: 'idle', pulledAt: null });
+    transaction.table('device').add({ key: 'device', link: 'syncing', pulledAt: null });
   });
   // `true` : à chaque ouverture, même quand Dexie rouvre seule cette instance.
   db.on(

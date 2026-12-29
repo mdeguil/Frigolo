@@ -963,11 +963,12 @@ test('`link` suit chaque changement, dans la base que lisent tous les onglets', 
     .mockImplementationOnce(() => failWith(500));
 
   app.start();
-  await vi.waitFor(() => expect(links).toEqual(['syncing', 'unreachable']));
+  // La base naît « syncing » : le premier cycle ne change que ce qui le suit.
+  await vi.waitFor(() => expect(links).toEqual(['unreachable']));
   comeOnline();
-  await vi.waitFor(() => expect(links.slice(2)).toEqual(['syncing', 'idle']));
+  await vi.waitFor(() => expect(links.slice(1)).toEqual(['syncing', 'idle']));
   comeOnline();
-  await vi.waitFor(() => expect(links.slice(4)).toEqual(['syncing', 'failed']));
+  await vi.waitFor(() => expect(links.slice(3)).toEqual(['syncing', 'failed']));
 });
 
 describe('le dernier envoi avant de se déconnecter', () => {

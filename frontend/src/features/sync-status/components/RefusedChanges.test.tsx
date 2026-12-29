@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await eraseLocalDatabase('ana', NO_LIMIT);
 });
 
@@ -123,6 +124,28 @@ test('un double appui n’efface pas le message qui prend la place', async () =>
   await pause();
   await userEvent.click(buttons()[0] as HTMLElement);
   expect(dismissRefusedChange).toHaveBeenLastCalledWith(2);
+});
+
+test('une horloge qui recule ne rend pas « J’ai compris » muet', async () => {
+  await show(gone, invalid);
+  await userEvent.click(buttons()[0] as HTMLElement);
+  await waitFor(() => expect(messages()).toHaveLength(1));
+
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 3_600_000);
+  await pause();
+  await userEvent.click(buttons()[0] as HTMLElement);
+
+  expect(dismissRefusedChange).toHaveBeenLastCalledWith(2);
+});
+
+test('« J’ai compris » répond dès l’ouverture de la page', async () => {
+  // Le compteur part de zéro au chargement : aucun message n'est encore parti.
+  vi.spyOn(performance, 'now').mockReturnValue(100);
+  await show(gone);
+
+  await userEvent.click(buttons()[0] as HTMLElement);
+
+  expect(dismissRefusedChange).toHaveBeenCalledOnce();
 });
 
 test('un effacement qui échoue garde le message', async () => {

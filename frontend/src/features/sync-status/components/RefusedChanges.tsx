@@ -13,7 +13,8 @@ const IGNORED_DELAY = 500;
 /** Les modifications que le serveur n'a pas gardées, une par message. */
 export function RefusedChanges({ onEmptied }: RefusedChangesProps) {
   const changes = useRefusedChanges();
-  const leftAt = useRef(0);
+  // `performance.now()` ne recule jamais, contrairement à l'horloge de l'appareil.
+  const leftAt = useRef(Number.NEGATIVE_INFINITY);
 
   if (changes.length === 0) return null;
 
@@ -23,9 +24,9 @@ export function RefusedChanges({ onEmptied }: RefusedChangesProps) {
         <RefusedChangeItem
           key={change.id}
           change={change}
-          canDismiss={() => Date.now() - leftAt.current >= IGNORED_DELAY}
+          canDismiss={() => performance.now() - leftAt.current >= IGNORED_DELAY}
           onLeft={() => {
-            leftAt.current = Date.now();
+            leftAt.current = performance.now();
           }}
           onEmptied={onEmptied}
         />

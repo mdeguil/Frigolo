@@ -30,7 +30,8 @@ const signedIn = {
 } as const;
 const ben = { id: '2', name: 'Ben Exemple', email: 'ben@example.com' };
 const offline = 'Il faut du réseau pour continuer. Réessaie une fois connecté.';
-const warning = 'Ton compte et toutes tes listes seront effacés définitivement.';
+const warning =
+  "Ton compte et toutes tes listes seront effacés définitivement, du serveur et de cet appareil. Un autre appareil où tu es connecté garde sa copie jusqu'à la prochaine connexion.";
 
 beforeEach(() => {
   vi.mocked(getAccountState).mockReturnValue(signedIn);

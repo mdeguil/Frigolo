@@ -29,7 +29,8 @@ async function openInAnotherTab(accountId: string) {
 }
 
 test('l’état de l’appareil est gardé à la réouverture', async () => {
-  const initial = { key: 'device', link: 'idle', pulledAt: null };
+  // Rien n'est encore reçu : l'en-tête ne doit pas annoncer « À jour ».
+  const initial = { key: 'device', link: 'syncing', pulledAt: null };
   expect(await openLocalDatabase('ana').device.toArray()).toEqual([initial]);
   await getLocalDatabase().device.update('device', { link: 'failed' });
 
