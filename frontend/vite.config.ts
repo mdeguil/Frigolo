@@ -4,8 +4,6 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
 
-const MEGABYTE = 1024 * 1024;
-
 export default defineConfig({
   plugins: [
     react(),
@@ -27,11 +25,7 @@ export default defineConfig({
         background_color: '#f7f9fa',
       },
       workbox: {
-        // Sans les .wasm, la base locale ne s'ouvre pas hors ligne.
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,wasm}'],
-        // Variantes chiffrées de SQLite, inutilisées.
-        globIgnores: ['**/mc-wa-sqlite*'],
-        maximumFileSizeToCacheInBytes: 3 * MEGABYTE,
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         // Sans cela, le service worker répondrait avec l'app au retour de la connexion Google.
         navigateFallbackDenylist: [/^\/api\//],
       },
@@ -42,9 +36,6 @@ export default defineConfig({
   },
   // Objet, et non simple adresse : l'en-tête Host reste celui de l'app, que Better Auth vérifie.
   server: { proxy: { '/api/': { target: 'http://localhost:3000' } } },
-  // PowerSync charge lui-même ses workers et ses fichiers WebAssembly.
-  optimizeDeps: { exclude: ['@powersync/web'] },
-  worker: { format: 'es' },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],

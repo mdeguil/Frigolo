@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expect, test } from './support/fixtures';
 import { createList, listRow } from './support/lists';
 
-// Le contexte habituel de Playwright équivaut à la navigation privée : WebKit y refuse OPFS et la base
-// reste en mémoire. Un vrai profil sur disque est donc nécessaire pour tester la persistance.
+// Le contexte habituel de Playwright équivaut à la navigation privée : la base n'y dure pas plus que lui.
+// Un vrai profil sur disque est donc nécessaire pour tester la persistance.
 test('les données survivent à la fermeture du navigateur', async ({
   playwright,
   browserName,

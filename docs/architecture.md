@@ -171,8 +171,8 @@ app  →  features  →  data, ui, lib
   `lib`. `data` et `ui` n'importent que `lib`, et `lib` n'importe aucun autre dossier.
 - Une feature s'importe seulement par son `index.ts` : `@/features/lists`, jamais
   `@/features/lists/queries`. À l'intérieur d'une feature, les imports sont relatifs.
-- `@powersync/web` et `better-auth` ne s'importent que dans `src/data`. Un composant qui lit la base
-  utilise `@powersync/react`.
+- `dexie` et `better-auth` ne s'importent que dans `src/data`. Le hook d'une feature qui lit la base
+  utilise `dexie-react-hooks`.
 
 Biome refuse ces imports, y compris par chemin relatif : voir `noRestrictedImports` dans
 `frontend/biome.json`.
@@ -224,15 +224,15 @@ La [conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md) 
 
 ## Hors ligne
 
-Le service worker met en cache toute l'app au premier chargement, dont SQLite compilé en WebAssembly
-(`.wasm`). Il n'intercepte pas `/api/` : sinon, le retour de Google afficherait l'app au lieu de joindre
-le serveur. Une nouvelle version s'applique quand l'utilisateur appuie sur « Recharger », ou à la
-réouverture après avoir fermé tous les onglets de l'app.
+Le service worker met en cache toute l'app au premier chargement. Il n'intercepte pas `/api/` : sinon, le
+retour de Google afficherait l'app au lieu de joindre le serveur. Une nouvelle version s'applique quand
+l'utilisateur appuie sur « Recharger », ou à la réouverture après avoir fermé tous les onglets de l'app.
 
-La base est stockée dans OPFS, le système de fichiers privé du navigateur. Quand OPFS manque,
-PowerSync ouvre sans erreur une base en mémoire, perdue à la fermeture : la page d'accueil le signale.
-C'est ce qui arrive avec WebKit en navigation privée. `persistence.spec.ts` vérifie que les données
-survivent dans un profil normal.
+Les données sont dans IndexedDB, à travers Dexie. L'app demande au navigateur de les garder, mais il
+peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la fermeture du navigateur.
+
+Si la base ne répond pas en 5 secondes, ou si sa lecture échoue, l'écran des listes le dit et propose
+de recharger.
 
 ## Tests
 
