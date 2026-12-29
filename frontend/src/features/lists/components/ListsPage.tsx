@@ -7,6 +7,9 @@ import { NewListForm } from './NewListForm';
 export function ListsPage() {
   const state = useLists();
   const title = useRef<HTMLHeadingElement>(null);
+  /** Les listes présentes à l'ouverture de l'écran. */
+  const firstIds = useRef<Set<string>>(undefined);
+  if (state.status === 'ready') firstIds.current ??= new Set(state.lists.map(({ id }) => id));
   const hasFailed = state.status === 'error' || (state.status === 'ready' && state.isOutdated);
 
   return (
@@ -33,7 +36,12 @@ export function ListsPage() {
           {state.lists.length > 0 ? (
             <ul className="flex flex-col gap-3">
               {state.lists.map((list) => (
-                <ListRow key={list.id} list={list} onRemoved={() => title.current?.focus()} />
+                <ListRow
+                  key={list.id}
+                  list={list}
+                  isNew={!firstIds.current?.has(list.id)}
+                  onRemoved={() => title.current?.focus()}
+                />
               ))}
             </ul>
           ) : state.received ? (

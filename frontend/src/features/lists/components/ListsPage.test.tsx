@@ -382,6 +382,21 @@ test('liste partie ailleurs : le focus resté hors de sa ligne ne bouge pas', as
   expect(document.activeElement).toBe(newName());
 });
 
+test('« Pas encore envoyée » n’apparaît sur une nouvelle liste que si l’envoi tarde', async () => {
+  const change = await showLive();
+  const market = { id: '2', name: 'Marché', pending: true };
+
+  await change({ lists: [courses, market] });
+  expect(screen.getByText('Marché')).toBeTruthy();
+  expect(screen.queryByText('Pas encore envoyée')).toBeNull();
+  await change({ lists: [courses, { ...market, pending: false }] });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 1_100)));
+  expect(screen.queryByText('Pas encore envoyée')).toBeNull();
+
+  await change({ lists: [courses, market] });
+  await screen.findByText('Pas encore envoyée', {}, { timeout: 2_000 });
+});
+
 test('la question de suppression est lue avec ses boutons', async () => {
   await show();
 

@@ -1,5 +1,6 @@
+import type { PushRequest } from '@frigolo/shared';
 import { expect, test } from './support/fixtures';
-import { createList, listRow, renameList } from './support/lists';
+import { createList, deleteList, listRow, renameList } from './support/lists';
 import { readTable } from './support/local-database';
 
 test('une liste créée hors ligne part au retour du réseau, et un autre appareil la reçoit', async ({
@@ -9,13 +10,13 @@ test('une liste créée hors ligne part au retour du réseau, et un autre appare
   baseURL,
   signIn,
 }) => {
-  await signIn(context);
+  const user = await signIn(context);
   await page.goto('/');
   await expect(page.getByText("Tu n'as pas encore de liste.")).toBeVisible();
 
-  // Un second navigateur, avec la session du même compte. Il n'attend que les annonces du serveur.
+  // Un second navigateur, avec une autre session du même compte. Il n'attend que les annonces du serveur.
   const otherContext = await browser.newContext({ baseURL: baseURL ?? '' });
-  await otherContext.addCookies(await context.cookies());
+  await signIn(otherContext, user);
   const other = await otherContext.newPage();
   const listening = other.waitForResponse('**/api/sync/events');
   await other.goto('/');
@@ -60,7 +61,86 @@ test('une liste créée dans un onglet apparaît dans l’autre et part, même s
   await page.close();
 
   await expect(listRow(other, 'Courses')).toBeVisible();
+  await expect.poll(() => readTable(other, 'outbox')).toEqual([]);
   await expect(other.getByText('Pas encore envoyée')).toBeHidden();
-  expect(await readTable(other, 'outbox')).toEqual([]);
   expect(await readTable(other, 'lists')).toMatchObject([{ name: 'Courses', version: 1 }]);
+});
+
+test('un autre appareil suit les changements, l’en-tête les dit, un autre compte ne voit rien', async ({
+  page,
+  context,
+  browser,
+  baseURL,
+  signIn,
+}) => {
+  const user = await signIn(context);
+  const otherContext = await browser.newContext({ baseURL: baseURL ?? '' });
+  const strangerContext = await browser.newContext({ baseURL: baseURL ?? '' });
+  await signIn(otherContext, user);
+  await signIn(strangerContext);
+  const other = await otherContext.newPage();
+  const stranger = await strangerContext.newPage();
+  const status = page.getByRole('banner').getByRole('status');
+  const listening = other.waitForResponse('**/api/sync/events');
+  await other.goto('/');
+  await listening;
+  await stranger.goto('/');
+  await page.goto('/');
+  await expect(status).toHaveText('À jour');
+
+  await createList(page, 'Courses');
+  await expect(listRow(other, 'Courses')).toBeVisible({ timeout: 5_000 });
+  const pulled = stranger.waitForResponse('**/api/sync/pull');
+  await stranger.reload();
+  await pulled;
+  await expect(stranger.getByText("Tu n'as pas encore de liste.")).toBeVisible();
+
+  await context.setOffline(true);
+  await renameList(page, 'Courses', 'Marché');
+  await expect(status).toHaveText('Hors ligne · 1 modification en attente');
+  await context.setOffline(false);
+  await expect(listRow(other, 'Marché')).toBeVisible();
+  await expect(status).toHaveText('À jour');
+
+  await deleteList(page, 'Marché');
+  await expect(other.getByRole('listitem')).toHaveCount(0);
+  await otherContext.close();
+  await strangerContext.close();
+});
+
+test('une modification refusée s’affiche sur les deux pages, jusqu’à « J’ai compris »', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  // Le serveur ne refuse pas sur commande : sa réponse est remplacée.
+  await page.route('**/api/sync/push', (route) => {
+    const { entries } = route.request().postDataJSON() as PushRequest;
+    const refused = entries.map(({ seq, table, rowId }) => ({
+      seq,
+      table,
+      rowId,
+      reason: 'not-found',
+      row: null,
+    }));
+    return route.fulfill({ json: { lastSeq: entries.at(-1)?.seq, refused } });
+  });
+  await page.goto('/');
+  const field = page.getByRole('textbox', { name: 'Nouvelle liste' });
+  await field.fill('Courses');
+  await field.press('Enter');
+  const message = page.getByText("n'existe plus, ou tu n'y as plus accès");
+
+  await expect(message).toContainText('Courses');
+  await page.getByRole('link', { name: 'Mon compte' }).click();
+  await expect(message).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: "J'ai compris" }).click();
+
+  await expect(message).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Mes listes' })).toBeFocused();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
+  await expect(message).toBeHidden();
 });

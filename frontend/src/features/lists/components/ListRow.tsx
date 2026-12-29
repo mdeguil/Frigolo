@@ -1,16 +1,21 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/ui/Button';
+import { useSettled } from '@/ui/useSettled';
 import type { ListItem } from '../queries';
 import { DeleteListConfirmation } from './DeleteListConfirmation';
 import { RenameListForm } from './RenameListForm';
 
 interface ListRowProps {
   list: ListItem;
+  /** Arrivée après l'ouverture de l'écran. */
+  isNew: boolean;
   /** La ligne supprimée ici, ou partie avec le focus. */
   onRemoved: () => void;
 }
 
-export function ListRow({ list, onRemoved }: ListRowProps) {
+export function ListRow({ list, isNew, onRemoved }: ListRowProps) {
+  // Envoyée aussitôt, une nouvelle liste ne grandit pas puis ne rétrécit pas sous le doigt.
+  const showsPending = useSettled(list.pending, isNew ? false : list.pending);
   const [mode, setMode] = useState<'view' | 'renaming' | 'deleting'>('view');
   const row = useRef<HTMLLIElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -52,7 +57,7 @@ export function ListRow({ list, onRemoved }: ListRowProps) {
         <>
           <div className="wrap-anywhere">
             <p id={nameId}>{list.name}</p>
-            {list.pending && <p className="text-ink-muted text-sm">Pas encore envoyée</p>}
+            {showsPending && <p className="text-ink-muted text-sm">Pas encore envoyée</p>}
           </div>
           <div className="flex justify-end gap-2">
             <Button

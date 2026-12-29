@@ -1,7 +1,8 @@
 import { useRegisterSW } from 'virtual:pwa-register/react';
-import { render, screen } from '@testing-library/react';
+import { render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
+import { useIsUpdateOffered } from '../hooks/useIsUpdateOffered';
 import { UpdateBanner } from './UpdateBanner';
 
 vi.mock('virtual:pwa-register/react', () => ({ useRegisterSW: vi.fn() }));
@@ -34,4 +35,18 @@ test('propose de recharger, puis applique la nouvelle version', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Recharger' }));
 
   expect(updateServiceWorker).toHaveBeenCalledOnce();
+});
+
+test('fait savoir qu’il propose déjà de recharger', () => {
+  const offered = renderHook(useIsUpdateOffered);
+  expect(offered.result.current).toBe(false);
+  mockRegistration({ needRefresh: true });
+
+  const banner = render(<UpdateBanner />);
+  offered.rerender();
+  expect(offered.result.current).toBe(true);
+
+  banner.unmount();
+  offered.rerender();
+  expect(offered.result.current).toBe(false);
 });
