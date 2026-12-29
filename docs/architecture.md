@@ -69,6 +69,8 @@ backend/
     static.ts             sert l'app construite
     db/                   connexion à PostgreSQL et migrations
     features/auth/        tables et réglages de Better Auth
+    features/lists/       tables, droits et règles d'écriture des listes
+    sync/                 routes push et pull
   scripts/                préparation de `npm run dev` : backend/.env, puis la base
   test/                   préparation des bases de test
 ```
@@ -77,10 +79,16 @@ backend/
 | --- | --- |
 | `/api/health` | `ok` si la base répond, sinon 503 |
 | `/api/auth/*` | Better Auth : connexion Google, session, déconnexion, suppression du compte |
+| `/api/sync/push` | applique les modifications d'un appareil |
+| `/api/sync/pull` | rend ce qui manque à un appareil |
 | autre `/api/*` | 404 |
 | le reste | l'app construite (`frontend/dist`), si elle existe |
 
-Une requête de plus de 64 Ko vers `/api/` est refusée avec un statut 413, avant toute route.
+Une requête de plus de 64 Ko vers `/api/` est refusée avec un statut 413, avant toute route. La limite
+est de 256 Ko pour `/api/sync/`.
+
+Les deux routes de synchro demandent une session, l'en-tête `Origin` de l'app et un message au format de
+`shared/`, pour le compte de la session. L'app n'appelle pas encore ces routes.
 
 En développement, Vite sert l'app sur le port 5173 et transmet `/api/` au serveur, port 3000. En
 production, le serveur sert les deux : une seule adresse, donc pas de réglage CORS.
@@ -151,7 +159,7 @@ répète donc toutes ses interdictions.
 Back :
 
 ```
-server  →  app  →  features  →  db, config
+server  →  app  →  sync  →  features  →  db, config
 ```
 
 Une feature s'importe par son `index.ts` et n'importe ni `app` ni `server` : voir `backend/biome.json`.

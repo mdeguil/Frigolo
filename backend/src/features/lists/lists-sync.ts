@@ -15,14 +15,35 @@ function isMember(userId: string) {
   return and(eq(listMembers.listId, lists.id), eq(listMembers.userId, userId));
 }
 
+/** La ligne telle que les messages de synchro la portent. */
+function toRow(list: { id: string; name: string; createdAt: Date; deletedAt: Date | null }) {
+  return {
+    id: list.id,
+    name: list.name,
+    createdAt: list.createdAt.toISOString(),
+    deletedAt: list.deletedAt?.toISOString() ?? null,
+  };
+}
+
+const rowColumns = {
+  id: lists.id,
+  name: lists.name,
+  createdAt: lists.createdAt,
+  deletedAt: lists.deletedAt,
+};
+
+/** Toutes les listes du compte, supprimées comprises, avec leur version. */
+export async function readMemberLists(tx: Transaction, userId: string) {
+  const found = await tx
+    .select({ ...rowColumns, version: lists.version })
+    .from(lists)
+    .innerJoin(listMembers, isMember(userId));
+  return found.map((list) => ({ version: list.version, list: toRow(list) }));
+}
+
 async function findList(tx: Transaction, userId: string, listId: string) {
   const [found] = await tx
-    .select({
-      id: lists.id,
-      name: lists.name,
-      createdAt: lists.createdAt,
-      deletedAt: lists.deletedAt,
-    })
+    .select(rowColumns)
     .from(lists)
     .innerJoin(listMembers, isMember(userId))
     .where(eq(lists.id, listId));
@@ -97,11 +118,6 @@ export const listsSync: SyncedTable<ListRow> = {
 
   async read(tx, userId, rowId) {
     const found = await findList(tx, userId, rowId);
-    if (!found) return null;
-    return {
-      ...found,
-      createdAt: found.createdAt.toISOString(),
-      deletedAt: found.deletedAt?.toISOString() ?? null,
-    };
+    return found ? toRow(found) : null;
   },
 };

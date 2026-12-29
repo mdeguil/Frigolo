@@ -6,14 +6,16 @@ import { authOptions } from '../src/features/auth/index.ts';
 
 export const testAppUrl = 'http://localhost:5173';
 
+export const testAuthConfig = {
+  appUrl: testAppUrl,
+  authSecret: 'un-secret-de-test-de-32-caracteres',
+  googleClientId: 'identifiant',
+  googleClientSecret: 'secret',
+};
+
 /** Les réglages du serveur, plus le plugin qui crée des sessions sans passer par Google. */
 export function createTestAuth(db: Database, url: string = testAppUrl) {
-  const config = {
-    appUrl: url,
-    authSecret: 'un-secret-de-test-de-32-caracteres',
-    googleClientId: 'identifiant',
-    googleClientSecret: 'secret',
-  };
+  const config = { ...testAuthConfig, appUrl: url };
   return betterAuth({
     ...authOptions(config, db),
     plugins: [testUtils()],

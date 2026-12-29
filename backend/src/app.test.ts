@@ -17,8 +17,16 @@ const config = {
   googleClientId: 'identifiant',
   googleClientSecret: 'secret',
 };
-const app = createApp({ db: online.db, auth: createAuth(config, online.db) });
-const offlineApp = createApp({ db: offline.db, auth: createAuth(config, offline.db) });
+const app = createApp({
+  db: online.db,
+  auth: createAuth(config, online.db),
+  appUrl: config.appUrl,
+});
+const offlineApp = createApp({
+  db: offline.db,
+  auth: createAuth(config, offline.db),
+  appUrl: config.appUrl,
+});
 
 afterAll(async () => {
   await Promise.all([online.close(), offline.close()]);
@@ -116,7 +124,12 @@ describe('createApp', () => {
   test("avec l'app construite, sert l'app et garde l'API", async () => {
     const appRoot = await mkdtemp(join(tmpdir(), 'frigolo-app-'));
     await writeFile(join(appRoot, 'index.html'), '<title>Frigolo</title>');
-    const served = createApp({ db: online.db, auth: createAuth(config, online.db), appRoot });
+    const served = createApp({
+      db: online.db,
+      auth: createAuth(config, online.db),
+      appUrl: config.appUrl,
+      appRoot,
+    });
 
     const page = await served.request('/account');
     expect(await page.text()).toBe('<title>Frigolo</title>');

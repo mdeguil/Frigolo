@@ -16,7 +16,12 @@ await migrateDatabase(db);
 const appRoot = fileURLToPath(new URL('../../frontend/dist', import.meta.url));
 const isBuilt = existsSync(appRoot);
 if (!isBuilt) console.log("L'app n'est pas construite : seule l'API est servie.");
-const app = createApp({ db, auth: createAuth(config, db), ...(isBuilt && { appRoot }) });
+const app = createApp({
+  db,
+  auth: createAuth(config, db),
+  appUrl: config.appUrl,
+  ...(isBuilt && { appRoot }),
+});
 
 const server = serve({ fetch: app.fetch, port: config.port }, ({ port }) => {
   console.log(`Frigolo écoute sur le port ${port}`);
