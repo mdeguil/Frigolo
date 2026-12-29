@@ -3,6 +3,7 @@ import { Dexie } from 'dexie';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   closeLocalDatabase,
+  countPendingChanges,
   deleteOtherLocalDatabases,
   eraseLocalDatabase,
   getLocalDatabase,
@@ -149,6 +150,7 @@ describe('effacer la base du compte', () => {
     { pending: 0, accepted: 0 },
     { pending: 2, accepted: 2 },
     { pending: 2, accepted: NO_LIMIT },
+    { pending: 0, accepted: null },
   ])('$pending en attente, $accepted acceptées : effacée', async ({ pending, accepted }) => {
     openLocalDatabase('ana');
     for (let index = 0; index < pending; index += 1) await create();
@@ -168,6 +170,36 @@ describe('effacer la base du compte', () => {
 
     expect(leave).not.toHaveBeenCalled();
     expect(await outbox.count()).toBe(2);
+  });
+
+  test('un nombre inconnu était accepté, mais la file répond : rien n’est effacé', async () => {
+    const { outbox } = openLocalDatabase('ana');
+    await create();
+    const leave = vi.fn(() => true);
+
+    expect(await eraseLocalDatabase('ana', null, leave)).toEqual({
+      erased: false,
+      pendingCount: 1,
+    });
+
+    expect(leave).not.toHaveBeenCalled();
+    expect(await outbox.count()).toBe(1);
+  });
+
+  test('un nombre inconnu était accepté, et la file reste muette : effacée', async () => {
+    await openLocalDatabase('ana').open();
+    await create();
+    holdCount();
+    const leave = vi.fn(() => true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const erasure = eraseLocalDatabase('ana', null, leave);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(await erasure).toEqual({ erased: true });
+    expect(leave).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+    await vi.waitFor(async () => expect(await Dexie.getDatabaseNames()).toEqual([]));
   });
 
   test('le dernier contrôle peut y renoncer', async () => {
@@ -264,5 +296,40 @@ describe('effacer la base du compte', () => {
     finish();
     await writing;
     expect(await outbox.count()).toBe(0);
+  });
+});
+
+describe('compter ce qui attend', () => {
+  test('rend le nombre de la file du compte', async () => {
+    const { outbox } = openLocalDatabase('ana');
+    await outbox.bulkAdd(
+      ['Courses', 'Marché'].map((name) => ({
+        table: 'lists' as const,
+        rowId: crypto.randomUUID(),
+        op: 'update' as const,
+        fields: { name },
+      })),
+    );
+
+    expect(await countPendingChanges('ana')).toBe(2);
+  });
+
+  test('la base ouverte est celle d’un autre compte : nombre inconnu', async () => {
+    openLocalDatabase('ben');
+
+    expect(await countPendingChanges('ana')).toBeNull();
+  });
+
+  test('muette pendant 2 secondes : nombre inconnu', async () => {
+    const { outbox } = openLocalDatabase('ana');
+    vi.spyOn(outbox, 'count').mockReturnValue(
+      new Dexie.Promise<number>(() => {}) as ReturnType<typeof outbox.count>,
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    const counted = countPendingChanges('ana');
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(await counted).toBeNull();
   });
 });

@@ -106,8 +106,16 @@ export async function signInWithGoogle(
   }
 }
 
-export async function signOut(): Promise<'signed-out' | 'unreachable'> {
-  const account = knownAccount();
+/**
+ * Déconnecte le compte `accountId`, s'il est encore affiché, et efface sa base. `acceptedLoss` : les
+ * modifications en attente que la personne accepte de perdre, `null` pour un nombre inconnu. Si la file
+ * contient plus, le compte reste sur l'appareil, session fermée, et le nouveau nombre est rendu.
+ */
+export async function signOut(
+  accountId: string,
+  acceptedLoss: number | null,
+): Promise<'signed-out' | 'unreachable' | { pendingCount: number | null }> {
+  if (!isShown(accountId)) return 'signed-out';
   // Seul le serveur peut effacer le cookie : sans lui, le compte reste.
   try {
     const { data } = await authClient.signOut();
@@ -116,8 +124,7 @@ export async function signOut(): Promise<'signed-out' | 'unreachable'> {
     return 'unreachable';
   }
   // Si un autre compte est arrivé pendant la demande, il reste.
-  if (knownAccount()?.id === account?.id) await forgetAccount();
-  return 'signed-out';
+  return isShown(accountId) ? forgetAccount(accountId, acceptedLoss) : 'signed-out';
 }
 
 /**
@@ -131,7 +138,7 @@ export async function confirmAccountSwitch(): Promise<'done' | 'unreachable' | '
   const answer = await askSession();
   if (answer.session === undefined) return 'unreachable';
   const isStillNext = answer.session?.user.id === next.id;
-  await showSession(answer, isStillNext ? (pendingCount ?? NO_LIMIT) : 0);
+  await showSession(answer, isStillNext ? pendingCount : 0);
   return state.status === 'switching' && state.pendingCount === null ? 'blocked' : 'done';
 }
 
@@ -141,9 +148,7 @@ export async function confirmAccountSwitch(): Promise<'done' | 'unreachable' | '
  */
 export async function deleteAccount(accountId: string): Promise<DeletionResult> {
   const session = await checkSession();
-  if (session === 'outdated' || state.status !== 'signed-in' || state.account.id !== accountId) {
-    return 'account-changed';
-  }
+  if (session === 'outdated' || !isShown(accountId)) return 'account-changed';
   if (session === undefined) return 'unreachable';
   if (session === null) return 'recent-sign-in-required';
   if (session.user.id !== accountId) return 'account-changed';
@@ -153,7 +158,9 @@ export async function deleteAccount(accountId: string): Promise<DeletionResult> 
   if (answer === 'account-changed') await refreshAccount();
   const result = answer ?? (await checkDeletion(accountId));
   // Si un autre compte s'est connecté pendant la suppression, il reste.
-  if (result === 'deleted' && knownAccount()?.id === accountId) await forgetAccount();
+  if (result === 'deleted' && knownAccount()?.id === accountId) {
+    await forgetAccount(accountId, NO_LIMIT);
+  }
   return result;
 }
 
@@ -219,9 +226,12 @@ async function fetchSession(): Promise<Session | undefined> {
 
 /**
  * `false` : la réponse ne vaut plus, rien n'est fait. `acceptedLoss` : les modifications en attente que la
- * personne accepte de perdre si le compte change.
+ * personne accepte de perdre si le compte change, `null` pour un nombre inconnu.
  */
-async function showSession(answer: SessionAnswer, acceptedLoss = 0): Promise<boolean> {
+async function showSession(
+  answer: SessionAnswer,
+  acceptedLoss: number | null = 0,
+): Promise<boolean> {
   if (answer.isOutdated() || answer.isOvertaken()) return false;
   void reopenDatabase();
   const { session } = answer;
@@ -277,33 +287,58 @@ function knownAccount(): Account | undefined {
   return state.status === 'signed-in' || state.status === 'switching' ? state.account : undefined;
 }
 
+/** Le compte est affiché, sans qu'un changement de compte soit à trancher. */
+function isShown(accountId: string): boolean {
+  return state.status === 'signed-in' && state.account.id === accountId;
+}
+
 function signedIn(account: Account, session: SessionStatus): AccountState {
   return { status: 'signed-in', account, session, databaseKey };
 }
 
-function forgetAccount(): Promise<void> {
-  departure = leaveAccount();
-  return departure;
+type Departure = 'signed-out' | { pendingCount: number | null };
+
+function forgetAccount(accountId: string, acceptedLoss: number | null): Promise<Departure> {
+  const leaving = leaveAccount(accountId, acceptedLoss);
+  departure = leaving.then(() => {});
+  return leaving;
 }
 
-async function leaveAccount(): Promise<void> {
-  const account = knownAccount();
-  // Le compte part avant sa base : les autres onglets la ferment, et recharger la page ne le ramène pas.
-  writeDeparture();
-  removeItem(STORAGE_KEY);
-  if (account) await eraseLocalDatabase(account.id, NO_LIMIT);
-  // Si un compte est arrivé d'un autre onglet pendant l'effacement, il reste.
-  if (readAccount()) return;
-  // Un effacement abandonné laisse la base ouverte.
-  closeLocalDatabase();
-  setState({ status: 'signed-out' });
+/** Retire le compte et sa base, sauf si la file contient plus que `acceptedLoss`. */
+async function leaveAccount(accountId: string, acceptedLoss: number | null): Promise<Departure> {
+  const departuresBefore = readDepartures();
+  const isOutdated = () => readDepartures() !== departuresBefore;
+  const erasure = await eraseLocalDatabase(accountId, acceptedLoss, () => {
+    // Un autre onglet est parti ou a changé de compte pendant l'attente : son choix reste.
+    if (isOutdated()) return false;
+    // Le compte part avant sa base : les autres onglets la ferment, et recharger la page ne le ramène pas.
+    writeDeparture();
+    removeItem(STORAGE_KEY);
+    return true;
+  });
+  if (erasure.erased) {
+    // Si un compte est arrivé d'un autre onglet pendant l'effacement, il reste.
+    if (readAccount()) return 'signed-out';
+    // Un effacement abandonné laisse la base ouverte.
+    closeLocalDatabase();
+    setState({ status: 'signed-out' });
+    return 'signed-out';
+  }
+  if (isOutdated()) {
+    // Son événement `storage` n'est peut-être pas encore arrivé.
+    followStoredAccount();
+    return 'signed-out';
+  }
+  const known = knownAccount();
+  if (known) setState(signedIn(known, 'expired'));
+  return { pendingCount: erasure.pendingCount };
 }
 
 /** Passe au compte `next`, ou demande quoi faire si la file contient plus que `acceptedLoss`. */
 async function switchAccount(
   previous: Account,
   next: Account,
-  acceptedLoss: number,
+  acceptedLoss: number | null,
   { isOutdated, isOvertaken }: SessionAnswer,
 ): Promise<boolean> {
   const erasure = await eraseLocalDatabase(previous.id, acceptedLoss, () => {

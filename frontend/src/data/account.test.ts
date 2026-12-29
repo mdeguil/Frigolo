@@ -275,7 +275,7 @@ test('se déconnecter oublie le compte', async () => {
   fetchMock.mockImplementation(success);
   const { getAccountState, signOut } = await openApp();
 
-  expect(await signOut()).toBe('signed-out');
+  expect(await signOut(ana.id, 0)).toBe('signed-out');
   expect(getAccountState()).toEqual(signedOut);
   expect(localStorage.getItem(KEY)).toBeNull();
 });
@@ -285,7 +285,7 @@ test.each(unreadable)('sans réponse lisible ($server), rien ne change', async (
   fetchMock.mockImplementation(answer);
   const { deleteAccount, getAccountState, signInWithGoogle, signOut } = await openApp();
 
-  expect(await signOut()).toBe('unreachable');
+  expect(await signOut(ana.id, 0)).toBe('unreachable');
   expect(await deleteAccount(ana.id)).toBe('unreachable');
   expect(await signInWithGoogle('/')).toBe('unreachable');
   expect(sentTo('/delete-user')).toBe(0);
@@ -311,7 +311,8 @@ test("n'attend pas plus de 10 secondes un serveur qui ne répond jamais", async 
   await vi.advanceTimersByTimeAsync(1);
   expect(getAccountState()).toEqual(signedOut);
 
-  const leaving = signOut();
+  changeInOtherTab(JSON.stringify(ana));
+  const leaving = signOut(ana.id, 0);
   await vi.advanceTimersByTimeAsync(10_000);
   expect(await leaving).toBe('unreachable');
 });
@@ -492,7 +493,7 @@ test.each(['signOut', 'deleteAccount'] as const)(
     const refresh = account.refreshAccount();
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
 
-    await account[leave](ana.id);
+    await account[leave](ana.id, 0);
     oldSession.arrive();
     await refresh;
 
@@ -677,7 +678,7 @@ describe('la base locale', () => {
         namesOnceSignedOut = databaseNames();
       });
 
-      await account[leave](ana.id);
+      await account[leave](ana.id, 1);
 
       expect(account.getAccountState()).toEqual(signedOut);
       expect(await namesOnceSignedOut).toEqual([]);
@@ -692,7 +693,7 @@ describe('la base locale', () => {
     const blocking = await holdDatabase(ana);
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const leaving = signOut();
+    const leaving = signOut(ana.id, 0);
     await vi.advanceTimersByTimeAsync(1_999);
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(getAccountState()).toEqual(signedIn('unknown'));
@@ -788,7 +789,7 @@ describe('la base locale', () => {
     expect(getAccountState()).toEqual(signedIn('active', ben));
   });
 
-  test('un nombre inconnu accepte de tout perdre', async () => {
+  test('un nombre inconnu est recompté dès que la base répond', async () => {
     remember();
     fetchMock.mockImplementation(benSession);
     const { confirmAccountSwitch, getAccountState, refreshAccount } = await openApp();
@@ -800,8 +801,12 @@ describe('la base locale', () => {
     await refreshAccount();
     expect(getAccountState()).toEqual(switching(null));
 
-    await confirmAccountSwitch();
+    // Accepter l'inconnu n'est pas accepter ces deux-là.
+    expect(await confirmAccountSwitch()).toBe('done');
+    expect(getAccountState()).toEqual(switching(2));
+    expect(await outbox.count()).toBe(2);
 
+    await confirmAccountSwitch();
     expect(getAccountState()).toEqual(signedIn('active', ben));
     await expectOnlyDatabase(ben);
   });
@@ -1067,28 +1072,34 @@ describe('la base locale', () => {
     expect(await databaseNames()).toContain(nameOf(ben));
   });
 
-  test('une écriture bloquée ailleurs ne retient pas la déconnexion : la base part au démarrage', async () => {
-    remember();
-    answerWith({ sessions: [noSession], action: success });
-    const { getAccountState, signOut } = await openApp();
-    const database = await localDatabase();
-    await database.open();
-    const finishWriting = holdWriteLock(ana);
+  test.each([
+    { leave: 'signOut', accepted: null },
+    { leave: 'deleteAccount', accepted: 0 },
+  ] as const)(
+    'une écriture bloquée ailleurs ne retient pas $leave : la base part au démarrage',
+    async ({ leave, accepted }) => {
+      remember();
+      answerWith({ sessions: [anaSession], action: success });
+      const account = await openApp();
+      const database = await localDatabase();
+      await database.open();
+      const finishWriting = holdWriteLock(ana);
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const leaving = signOut();
-    await vi.advanceTimersByTimeAsync(2_000);
-    await leaving;
-    vi.useRealTimers();
-    await finishWriting();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const leaving = account[leave](ana.id, accepted);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await leaving).toBe(leave === 'signOut' ? 'signed-out' : 'deleted');
+      vi.useRealTimers();
+      await finishWriting();
 
-    expect(getAccountState()).toEqual(signedOut);
-    expect(database.hasBeenClosed()).toBe(true);
+      expect(account.getAccountState()).toEqual(signedOut);
+      expect(database.hasBeenClosed()).toBe(true);
 
-    vi.resetModules();
-    await openApp();
-    await vi.waitFor(async () => expect(await databaseNames()).toEqual([]));
-  });
+      vi.resetModules();
+      await openApp();
+      await vi.waitFor(async () => expect(await databaseNames()).toEqual([]));
+    },
+  );
 
   test('un autre onglet se déconnecte en même temps : celui-ci aussi', async () => {
     remember();
@@ -1096,7 +1107,7 @@ describe('la base locale', () => {
     const { getAccountState, signOut } = await openApp();
     await (await localDatabase()).open();
     const blocking = await holdDatabase(ana);
-    const leaving = signOut();
+    const leaving = signOut(ana.id, 0);
     await vi.waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
 
     signOutInAnotherTab();
@@ -1151,7 +1162,7 @@ describe('la base locale', () => {
     const { getAccountState, signOut } = await openApp();
     await (await localDatabase()).open();
     const blocking = await holdDatabase(ana);
-    const leaving = signOut();
+    const leaving = signOut(ana.id, 0);
     await vi.waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
 
     changeInOtherTab(JSON.stringify(ben));
@@ -1169,7 +1180,7 @@ describe('la base locale', () => {
     const { getAccountState, refreshAccount, signOut } = await openApp();
     await (await localDatabase()).open();
     const blocking = await holdDatabase(ana);
-    const leaving = signOut();
+    const leaving = signOut(ana.id, 0);
     await vi.waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
 
     const refreshed = refreshAccount();
@@ -1182,17 +1193,136 @@ describe('la base locale', () => {
     await expectOnlyDatabase(ben);
   });
 
+  describe('se déconnecter avec des modifications en attente', () => {
+    async function openWithPending(count: number, action: Answer) {
+      remember();
+      answerWith({ sessions: [noSession], action });
+      const app = await openApp();
+      await addPendingChanges(count);
+      return app;
+    }
+
+    /** Le compte et ses modifications sont encore là. La session, elle, est fermée. */
+    async function expectKept(
+      { getAccountState }: Awaited<ReturnType<typeof openApp>>,
+      count: number,
+    ) {
+      expect(getAccountState()).toEqual(signedIn('expired'));
+      expect(localStorage.getItem(KEY)).toBe(JSON.stringify(ana));
+      expect(await (await localDatabase()).outbox.count()).toBe(count);
+    }
+
+    test('ajoutées pendant la demande : rien n’est effacé, le nouveau nombre est rendu', async () => {
+      const answer = delayed(success);
+      const app = await openWithPending(1, answer.answer);
+      const leaving = app.signOut(ana.id, 1);
+      await vi.waitFor(() => expect(sentTo('/sign-out')).toBe(1));
+
+      await addPendingChanges(2);
+      answer.arrive();
+
+      expect(await leaving).toEqual({ pendingCount: 3 });
+      await expectKept(app, 3);
+
+      // Ce nombre-là est accepté.
+      expect(await app.signOut(ana.id, 3)).toBe('signed-out');
+      expect(app.getAccountState()).toEqual(signedOut);
+      expect(await databaseNames()).toEqual([]);
+    });
+
+    test('recharger la page après ce refus retrouve le compte et la file', async () => {
+      const app = await openWithPending(2, success);
+      expect(await app.signOut(ana.id, 0)).toEqual({ pendingCount: 2 });
+
+      vi.resetModules();
+      const reloaded = await openApp();
+      await reloaded.refreshAccount();
+
+      await expectKept(reloaded, 2);
+    });
+
+    test('file illisible : le nombre est inconnu, puis recompté dès qu’elle répond', async () => {
+      const app = await openWithPending(2, success);
+      const { outbox } = await localDatabase();
+      vi.spyOn(outbox, 'count').mockReturnValueOnce(
+        Dexie.Promise.reject(new Error('illisible')) as ReturnType<typeof outbox.count>,
+      );
+
+      expect(await app.signOut(ana.id, 0)).toEqual({ pendingCount: null });
+      await expectKept(app, 2);
+
+      // Accepter l'inconnu n'est pas accepter ces deux-là.
+      expect(await app.signOut(ana.id, null)).toEqual({ pendingCount: 2 });
+      await expectKept(app, 2);
+    });
+
+    test('un autre onglet se déconnecte pendant l’attente du verrou : celui-ci le suit', async () => {
+      const app = await openWithPending(1, success);
+      const finishWriting = holdWriteLock(ana);
+      const leaving = app.signOut(ana.id, 1);
+      await vi.waitFor(() => expect(sentTo('/sign-out')).toBe(1));
+      await settled();
+
+      signOutInAnotherTab();
+      await finishWriting();
+
+      expect(await leaving).toBe('signed-out');
+      expect(app.getAccountState()).toEqual(signedOut);
+    });
+
+    test.each([1, null])(
+      'un autre compte arrive pendant l’attente du verrou (%s acceptées) : il reste, avec sa base',
+      async (acceptedLoss) => {
+        const app = await openWithPending(1, success);
+        answerWith({ sessions: [benSession], action: success });
+        const finishWriting = holdWriteLock(ana);
+        const leaving = app.signOut(ana.id, acceptedLoss);
+        await vi.waitFor(() => expect(sentTo('/sign-out')).toBe(1));
+        await settled();
+
+        changeInOtherTab(JSON.stringify(ben));
+        await finishWriting();
+
+        expect(await leaving).toBe('signed-out');
+        await vi.waitFor(() => expect(app.getAccountState()).toEqual(signedIn('active', ben)));
+        expect(localStorage.getItem(KEY)).toBe(JSON.stringify(ben));
+        expect((await localDatabase()).name).toBe(nameOf(ben));
+      },
+    );
+
+    test('le compte affiché a changé avant la demande : rien ne part', async () => {
+      const app = await openWithPending(0, success);
+      changeInOtherTab(JSON.stringify(ben));
+
+      expect(await app.signOut(ana.id, 0)).toBe('signed-out');
+
+      expect(sentTo('/sign-out')).toBe(0);
+      expect(app.getAccountState()).toMatchObject({ status: 'signed-in', account: ben });
+    });
+
+    test('un choix de compte est en cours : la file de l’ancien compte reste', async () => {
+      const app = await openWithBenSession(2);
+      answerWith({ sessions: [benSession], action: success });
+
+      expect(await app.signOut(ana.id, 2)).toBe('signed-out');
+
+      expect(sentTo('/sign-out')).toBe(0);
+      expect(app.getAccountState()).toEqual(switching(2));
+      expect(await (await localDatabase()).outbox.count()).toBe(2);
+    });
+  });
+
   test('un compte arrivé pendant la déconnexion garde sa base', async () => {
     remember();
     const signOutAnswer = delayed(success);
     answerWith({ sessions: [benSession], action: signOutAnswer.answer });
     const { getAccountState, signOut } = await openApp();
-    const leaving = signOut();
+    const leaving = signOut(ana.id, 0);
     await vi.waitFor(() => expect(sentTo('/sign-out')).toBe(1));
 
     changeInOtherTab(JSON.stringify(ben));
     signOutAnswer.arrive();
-    await leaving;
+    expect(await leaving).toBe('signed-out');
 
     await vi.waitFor(() => expect(getAccountState()).toEqual(signedIn('active', ben)));
     expect(localStorage.getItem(KEY)).toBe(JSON.stringify(ben));
@@ -1243,6 +1373,6 @@ test('marche le temps de la visite quand le stockage est bloqué', async () => {
   expect(getAccountState()).toEqual(signedIn('active'));
 
   fetchMock.mockImplementation(success);
-  expect(await signOut()).toBe('signed-out');
+  expect(await signOut(ana.id, 0)).toBe('signed-out');
   expect(getAccountState()).toEqual(signedOut);
 });

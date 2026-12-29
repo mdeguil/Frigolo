@@ -1,6 +1,7 @@
 /** Base du navigateur, propre à un compte : les listes et la file des modifications à envoyer. */
 import type { ListRow, RefusalReason } from '@frigolo/shared';
 import { Dexie, type EntityTable } from 'dexie';
+import { startTimeout } from './start-timeout';
 
 const PREFIX = 'frigolo-';
 
@@ -46,7 +47,7 @@ export type LocalDatabase = Dexie & {
  */
 export type Erasure = { erased: true } | { erased: false; pendingCount: number | null };
 
-/** Pour `eraseLocalDatabase` : tout ce qui attend peut être perdu. */
+/** Pour `eraseLocalDatabase`, quand le compte est supprimé : tout ce qui attend peut être perdu. */
 export const NO_LIMIT = Number.POSITIVE_INFINITY;
 
 // Un autre onglet, ou le navigateur, peut bloquer la base.
@@ -92,6 +93,11 @@ export function getLocalDatabase(): LocalDatabase {
   return current;
 }
 
+/** La base ouverte, si c'est celle de ce compte. */
+export function findLocalDatabase(accountId: string): LocalDatabase | undefined {
+  return current?.name === PREFIX + accountId ? current : undefined;
+}
+
 /** Rouvre la base fermée ou en échec. `true` si une nouvelle s'est ouverte : les écrans doivent la relire. */
 export async function reopenLocalDatabase(accountId: string): Promise<boolean> {
   const previous = current;
@@ -116,30 +122,46 @@ export function writeToOutbox(db: LocalDatabase, write: () => Promise<void>): Pr
   return navigator.locks.request(db.name, { mode: 'shared' }, write);
 }
 
+/** Ce qui attend dans la file du compte, ou `null` si sa base ne répond pas. */
+export async function countPendingChanges(accountId: string): Promise<number | null> {
+  const { withinTimeout, stop } = startTimeout(ERASURE_TIMEOUT);
+  const count = await withinTimeout(countOutbox(accountId)).catch(() => null);
+  stop();
+  return count;
+}
+
 /**
- * Efface la base du compte, sauf si sa file contient plus de modifications que `acceptedLoss`. Aucune
- * écriture ne s'ajoute entre le comptage et l'effacement. `leave` est appelée entre les deux : elle retire
- * le compte de l'appareil, ou rend `false` pour renoncer.
+ * Efface la base du compte, sauf si sa file contient plus de modifications que `acceptedLoss`. Avec `null`,
+ * la personne a accepté un nombre inconnu : il ne vaut que si la base reste muette. Aucune écriture ne
+ * s'ajoute entre le comptage et l'effacement. `leave` est appelée entre les deux : elle retire le compte de
+ * l'appareil, ou rend `false` pour renoncer.
  */
 export async function eraseLocalDatabase(
   accountId: string,
-  acceptedLoss: number,
+  acceptedLoss: number | null,
   leave: () => boolean = () => true,
 ): Promise<Erasure> {
   const name = PREFIX + accountId;
-  const { signal, withinTimeout, stop } = startTimeout();
+  const isAccepted = (pendingCount: number | null) =>
+    pendingCount === null
+      ? acceptedLoss === null || acceptedLoss === NO_LIMIT
+      : pendingCount <= (acceptedLoss ?? 0);
+  const { signal, withinTimeout, stop } = startTimeout(ERASURE_TIMEOUT);
   try {
     return await navigator.locks.request(name, { signal }, async (): Promise<Erasure> => {
       // Sans limite, le nombre ne compte pas : une base muette ne retient personne.
-      const pendingCount = acceptedLoss === NO_LIMIT ? 0 : await withinTimeout(countOutbox(name));
-      if (pendingCount > acceptedLoss || !leave()) return { erased: false, pendingCount };
+      const pendingCount =
+        acceptedLoss === NO_LIMIT
+          ? 0
+          : await withinTimeout(countOutbox(accountId)).catch(() => null);
+      if (!isAccepted(pendingCount) || !leave()) return { erased: false, pendingCount };
       // Ce qui ne s'efface pas à temps part au prochain démarrage.
       await withinTimeout(deleteDatabase(name)).catch(() => {});
       return { erased: true };
     });
   } catch {
-    // Quand tout peut être perdu, personne n'attend une base bloquée : elle part au prochain démarrage.
-    if (acceptedLoss === NO_LIMIT && leave()) return { erased: true };
+    // Le verrou n'est pas venu. Quand tout peut être perdu, la base part au prochain démarrage.
+    if (isAccepted(null) && leave()) return { erased: true };
     return { erased: false, pendingCount: null };
   } finally {
     stop();
@@ -154,30 +176,13 @@ export async function deleteOtherLocalDatabases(readKept: () => string | undefin
   await Promise.all(others.map(deleteDatabase));
 }
 
-async function countOutbox(name: string): Promise<number> {
-  const db = getLocalDatabase();
-  if (db.name !== name) throw new Error("La base de ce compte n'est pas ouverte.");
+async function countOutbox(accountId: string): Promise<number> {
+  const db = findLocalDatabase(accountId);
+  if (!db) throw new Error("La base de ce compte n'est pas ouverte.");
   return db.outbox.count();
 }
 
 async function deleteDatabase(name: string): Promise<void> {
   if (current?.name === name) closeLocalDatabase();
   await Dexie.delete(name);
-}
-
-/** Un seul délai pour toutes les étapes : le verrou, le comptage, l'effacement. */
-function startTimeout() {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const timer = setTimeout(() => controller.abort(), ERASURE_TIMEOUT);
-  const expired = new Promise<never>((_, reject) => {
-    signal.addEventListener('abort', () => reject(signal.reason));
-  });
-  // Le délai peut passer pendant l'attente du verrou, quand personne n'écoute encore cette promesse.
-  expired.catch(() => {});
-  return {
-    signal,
-    withinTimeout: <T>(work: Promise<T>) => Promise.race([work, expired]),
-    stop: () => clearTimeout(timer),
-  };
 }

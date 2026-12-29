@@ -5,6 +5,7 @@ import './styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { refreshAccount } from '@/data/account';
+import { startSync } from '@/data/sync';
 import { App } from './App';
 
 const root = document.getElementById('root');
@@ -17,6 +18,7 @@ window.addEventListener('online', () => refreshAccount());
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') refreshAccount();
 });
+startSync();
 
 createRoot(root).render(
   <StrictMode>

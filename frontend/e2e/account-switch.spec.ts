@@ -1,43 +1,19 @@
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
+import { accountDatabases, addToOutbox } from './support/local-database';
 
-/** Les bases de comptes présentes dans ce navigateur. */
-function accountDatabases(page: Page) {
-  return page.evaluate(async () => {
-    const names = (await indexedDB.databases()).map(({ name }) => name ?? '');
-    return names.filter((name) => name.startsWith('frigolo-'));
-  });
+/** Rien ne part : sinon, le moteur de synchro viderait la file avant la fin du parcours. */
+function blockSending(context: BrowserContext) {
+  return context.route('**/api/sync/push', (route) => route.abort());
 }
 
-/** Aucun écran n'écrit encore dans la file : les modifications y sont mises directement. */
 async function addPendingChanges(page: Page, listNames = ['Courses', 'Marché']) {
-  await expect.poll(() => accountDatabases(page)).toHaveLength(1);
-  const [name = ''] = await accountDatabases(page);
-  await page.evaluate(
-    async ({ name, listNames }) => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(name);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      const transaction = db.transaction('outbox', 'readwrite');
-      for (const listName of listNames) {
-        transaction.objectStore('outbox').add({
-          table: 'lists',
-          rowId: crypto.randomUUID(),
-          op: 'update',
-          fields: { name: listName },
-        });
-      }
-      await new Promise((resolve, reject) => {
-        transaction.oncomplete = resolve;
-        transaction.onerror = reject;
-      });
-      db.close();
-    },
-    { name, listNames },
-  );
-  return name;
+  const entries = listNames.map((name) => ({
+    rowId: crypto.randomUUID(),
+    op: 'update' as const,
+    fields: { name },
+  }));
+  return addToOutbox(page, entries);
 }
 
 /** Prend le verrou d'une écriture en cours, comme `recordChange`. */
@@ -83,6 +59,30 @@ test('se déconnecter efface la base du compte, même ouverte dans deux onglets'
   expect(await accountDatabases(page)).toEqual([]);
 });
 
+test('se déconnecter avec des modifications bloquées demande avant de les perdre', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await blockSending(context);
+  await signIn(context);
+  await page.goto('/account');
+  const database = await addPendingChanges(page);
+  const signOut = page.getByRole('button', { name: 'Se déconnecter', exact: true });
+  const message = page.getByText("2 modifications n'ont pas été envoyées. Elles seront perdues.");
+
+  await signOut.click();
+  await expect(message).toBeVisible();
+  await page.getByRole('button', { name: 'Annuler' }).click();
+  await expect(message).toBeHidden();
+  expect(await accountDatabases(page)).toEqual([database]);
+
+  await signOut.click();
+  await page.getByRole('button', { name: 'Se déconnecter quand même' }).click();
+  await expect(page).toHaveURL('/login');
+  expect(await accountDatabases(page)).toEqual([]);
+});
+
 test('changer de compte sans rien à envoyer remplace la base', async ({
   page,
   context,
@@ -109,6 +109,7 @@ test('changer de compte avec des modifications en attente demande quoi en faire'
 }) => {
   // Remplace seulement la page de Google : rien ne part vers l'extérieur
   await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: 'Google' }));
+  await blockSending(context);
   const first = await signIn(context);
   await page.goto('/account');
   await expect(page.getByText(first.email)).toBeVisible();
@@ -139,6 +140,7 @@ test("une modification ajoutée ailleurs pendant l'abandon n'est pas perdue", as
   context,
   signIn,
 }) => {
+  await blockSending(context);
   await signIn(context);
   await page.goto('/account');
   const database = await addPendingChanges(page);

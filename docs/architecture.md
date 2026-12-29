@@ -19,13 +19,14 @@ fichier.
 navigateur                                       serveur Node
 ┌──────────────────────────────┐                ┌───────────────────────────┐
 │ features (écrans)            │                │ app.ts     routes         │
-│ src/data                     │   /api/auth    │ features   comptes        │
-│   compte de l'appareil   ────┼───────────────►│ PostgreSQL                │
-│   base locale (PowerSync)    │                │                           │
+│ src/data                     │   /api/auth    │ features   comptes, listes│
+│   compte de l'appareil   ────┼───────────────►│ sync       push, pull     │
+│   base locale (Dexie)        │   /api/sync    │                           │
+│   et file à envoyer      ◄───┼───────────────►│ PostgreSQL                │
 └──────────────────────────────┘                └───────────────────────────┘
 ```
 
-La base locale n'est pas encore reliée au serveur : la synchro arrive au lot 2.
+La page d'accueil provisoire garde encore sa propre base, avec PowerSync, qui n'est pas synchronisée.
 
 ## Front
 
@@ -36,7 +37,7 @@ La base locale n'est pas encore reliée au serveur : la synchro arrive au lot 2.
 | `src/features/home` | Page d'accueil provisoire | présent |
 | `src/features/app-update` | Service worker et bandeau de mise à jour | présent |
 | `src/features/…` | `lists`, `items`, `sharing`… | à venir |
-| `src/data` | Base locale, schéma, compte de l'appareil, client des comptes | présent |
+| `src/data` | Base locale, synchro (`sync/`), compte de l'appareil, client des comptes | présent |
 | `src/ui` | Composants visuels sans métier | présent |
 | `src/lib` | Fonctions pures (textes, dates, quantités…) | présent |
 | `e2e` | Parcours Playwright | présent |
@@ -90,7 +91,7 @@ Une requête de plus de 64 Ko vers `/api/` est refusée avec un statut 413, avan
 est de 256 Ko pour `/api/sync/`.
 
 Les routes `push` et `pull` demandent une session, l'en-tête `Origin` de l'app et un message au format de
-`shared/`, pour le compte de la session. L'app n'appelle pas encore les routes de synchro.
+`shared/`, pour le compte de la session.
 
 `events` ne demande qu'une session. C'est un flux SSE (`text/event-stream`) : après chaque envoi validé,
 les appareils ouverts des membres reçoivent `event: list` avec l'identifiant et la version de la liste,
@@ -146,10 +147,14 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
   session. Si la réponse se perd, l'app relit la session pour savoir si le compte existe encore.
 - Chaque compte a sa base locale. Se déconnecter, supprimer son compte ou passer à un autre l'efface. Si
   un autre onglet bloque l'effacement plus de 2 secondes, il est refait au prochain démarrage.
+- Se déconnecter tente d'abord un dernier envoi, 10 secondes au plus. S'il reste des modifications, l'app
+  demande avant de les perdre. Si d'autres s'ajoutent pendant la demande, rien n'est effacé : le compte
+  reste, session expirée, et l'app redemande avec le nouveau nombre.
 - Une session expirée n'efface rien. Si une autre personne se connecte alors que des modifications
   attendent encore, un écran propose de revenir au premier compte ou de les abandonner. Abandonner
   demande du réseau : la session est relue, et la file recomptée. Si elle a grandi, rien n'est effacé et
   l'écran montre le nouveau nombre. Si la base ne répond pas, il le dit et demande de recommencer.
+  Accepter un nombre inconnu ne vaut que si la base reste muette : dès qu'elle répond, elle est recomptée.
 - Une écriture et un effacement ne se croisent jamais, même entre deux onglets : ils prennent le même
   verrou du navigateur (`navigator.locks`), partagé pour écrire, exclusif pour compter puis effacer. Une
   écriture qui attendait trouve la base fermée et échoue.
@@ -185,15 +190,32 @@ Une feature s'importe par son `index.ts` et n'importe ni `app` ni `server` : voi
 
 ## Trajet d'une écriture
 
-Aujourd'hui, les seules écritures de données sont locales :
-
 1. L'écran appelle une mutation de sa feature (`mutations.ts`), souvent par un hook.
-2. Elle écrit dans SQLite, dans le navigateur, avec un identifiant généré sur l'appareil.
+2. `recordChange` (`src/data/record-change.ts`) change la ligne et ajoute les seuls champs changés à la
+   file, dans une même transaction, avec un identifiant généré sur l'appareil.
 3. Les écrans qui lisent cette donnée se mettent à jour. Le réseau n'intervient pas.
+4. Le moteur (`src/data/sync/engine.ts`) voit la file grandir et lance un cycle : il l'envoie par lots de
+   100, puis demande ce qui a changé ailleurs.
+5. Le serveur vérifie les droits, applique, et annonce la nouvelle version aux autres appareils ouverts,
+   qui lancent un cycle à leur tour.
 
-Au lot 2, Dexie remplacera PowerSync. La synchro écrite dans le projet enverra ensuite les seuls
-champs changés au serveur, qui vérifiera les droits. C'est décrit dans la
-[conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md), pas encore écrit.
+Aucun écran n'écrit encore de liste.
+
+### Le moteur de synchro
+
+- Un cycle part aussi au démarrage, au retour du réseau, au retour au premier plan et à l'ouverture du
+  flux d'annonces. Seul un onglet visible en lance, et lui seul garde le flux ouvert.
+- Un verrou du navigateur, distinct de celui des écritures, laisse passer un seul cycle à la fois entre
+  tous les onglets. Sans `navigator.locks`, rien n'est synchronisé.
+- Après un échec, il réessaie après 1 s, puis en doublant jusqu'à 60 s. La file n'est vidée que de ce que
+  le serveur a reçu.
+- Session expirée ou autre compte connecté : la session est relue une fois, et le moteur attend qu'elle
+  redevienne active. Version trop ancienne : il s'arrête jusqu'au rechargement et cherche une mise à jour.
+- Si le serveur a déjà reçu plus de modifications que l'appareil n'en a envoyé, la base locale vient d'une
+  ancienne copie : la file repart en entier sous un nouvel identifiant d'appareil.
+- L'état (`syncing`, `idle`, `unreachable`…) est écrit dans la table `device`, que lisent tous les onglets.
+
+La [conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md) explique ces choix.
 
 ## Hors ligne
 

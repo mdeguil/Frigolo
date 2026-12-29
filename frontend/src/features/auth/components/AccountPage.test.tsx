@@ -10,6 +10,7 @@ import {
   signOut,
   subscribeToAccount,
 } from '@/data/account';
+import { settlePendingChanges } from '@/data/sync';
 import { AccountPage } from './AccountPage';
 
 vi.mock('@/data/account', () => ({
@@ -19,6 +20,7 @@ vi.mock('@/data/account', () => ({
   signOut: vi.fn(),
   deleteAccount: vi.fn(),
 }));
+vi.mock('@/data/sync', () => ({ settlePendingChanges: vi.fn() }));
 
 const signedIn = {
   status: 'signed-in',
@@ -35,6 +37,7 @@ beforeEach(() => {
   vi.mocked(subscribeToAccount).mockClear();
   vi.mocked(signInWithGoogle).mockReset().mockResolvedValue('redirecting');
   vi.mocked(signOut).mockReset().mockResolvedValue('signed-out');
+  vi.mocked(settlePendingChanges).mockReset().mockResolvedValue(0);
   vi.mocked(deleteAccount).mockReset().mockResolvedValue('deleted');
   render(
     <MemoryRouter>
@@ -67,7 +70,7 @@ test('affiche le nom et l’email', () => {
 test('se déconnecte', async () => {
   await click('Se déconnecter');
 
-  expect(signOut).toHaveBeenCalledOnce();
+  expect(signOut).toHaveBeenCalledExactlyOnceWith('1', 0);
 });
 
 test('explique qu’il faut du réseau pour se déconnecter', async () => {
