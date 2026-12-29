@@ -10,6 +10,7 @@ import {
 } from './local-database';
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   closeLocalDatabase();
   const names = await Dexie.getDatabaseNames();
   await Promise.all(names.map((name) => Dexie.delete(name)));
@@ -59,7 +60,6 @@ test('la base courante est celle du dernier compte ouvert', () => {
 
 test('un onglet qui efface la base ne la voit pas renaître', async () => {
   const other = await openInAnotherTab('ana');
-  await other.lists.count();
   openLocalDatabase('ana');
 
   await deleteLocalDatabase('ana');
@@ -69,6 +69,31 @@ test('un onglet qui efface la base ne la voit pas renaître', async () => {
   );
   expect(await Dexie.getDatabaseNames()).toEqual([]);
   expect(() => getLocalDatabase()).toThrow();
+});
+
+test('une base impossible à ouvrir ne casse que ses lectures', async () => {
+  const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+    throw new DOMException('Accès refusé', 'SecurityError');
+  });
+
+  const database = openLocalDatabase('ana');
+  // L'échec arrive sans attendre une lecture.
+  await vi.waitFor(() => expect(database.hasFailed()).toBe(true));
+
+  expect(open).toHaveBeenCalledOnce();
+  await expect(database.lists.count()).rejects.toThrow('Accès refusé');
+});
+
+test('la base ouverte pendant l’effacement des autres reste', async () => {
+  // La liste des bases peut arriver après une connexion.
+  vi.spyOn(indexedDB, 'databases').mockImplementation(async () => {
+    await openLocalDatabase('ana').open();
+    return [{ name: 'frigolo-ana' }];
+  });
+
+  await deleteOtherLocalDatabases(null);
+
+  expect(await getLocalDatabase().lists.count()).toBe(0);
 });
 
 test('seules les bases des autres comptes sont effacées', async () => {

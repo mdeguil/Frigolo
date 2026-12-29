@@ -38,7 +38,7 @@ La base locale n'est pas encore reliée au serveur : la synchro arrive au lot 2.
 | `src/features/…` | `lists`, `items`, `sharing`… | à venir |
 | `src/data` | Base locale, schéma, compte de l'appareil, client des comptes | présent |
 | `src/ui` | Composants visuels sans métier | présent |
-| `src/lib` | Fonctions pures (dates, quantités…) | à venir |
+| `src/lib` | Fonctions pures (textes, dates, quantités…) | présent |
 | `e2e` | Parcours Playwright | présent |
 
 Une feature ne contient que ce dont elle a besoin :
@@ -115,8 +115,8 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
 - Se connecter avec Google est obligatoire. La première connexion demande du réseau.
 - La session dure 90 jours, prolongée au plus une fois par jour, dans un cookie.
 - L'appareil retient le nom, l'email et l'identifiant du compte (`frontend/src/data/account.ts`) : l'app
-  s'ouvre ensuite sans attendre le serveur. La session est vérifiée en arrière-plan, au démarrage et au
-  retour du réseau.
+  s'ouvre ensuite sans attendre le serveur. La session est vérifiée en arrière-plan, au démarrage, au
+  retour du réseau et au retour de l'app au premier plan.
 - Si la session a expiré, l'app reste utilisable et propose de se reconnecter. Un serveur injoignable,
   muet pendant 10 secondes ou dont la réponse est illisible ne déconnecte personne.
 - Les onglets d'un navigateur partagent la même session. Quand l'un se déconnecte ou change de compte,
@@ -124,8 +124,10 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
 - Supprimer son compte l'efface du serveur. Better Auth demande une connexion de moins d'un jour. L'app
   relit la session juste avant : si un autre compte est connecté, rien n'est supprimé. Si la réponse se
   perd, elle relit la session pour savoir si le compte existe encore.
-
-La base locale n'est pas encore effacée à la déconnexion : elle ne contient pas de données de compte.
+- Chaque compte a sa base locale. Se déconnecter, supprimer son compte ou passer à un autre l'efface. Si
+  un autre onglet bloque l'effacement plus de 2 secondes, il est refait au prochain démarrage.
+- Une session expirée n'efface rien. Si une autre personne se connecte alors que des modifications
+  attendent encore, un écran propose de revenir au premier compte ou de les abandonner.
 
 ## Règles de dépendance
 

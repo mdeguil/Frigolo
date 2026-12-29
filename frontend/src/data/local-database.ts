@@ -68,6 +68,9 @@ export function openLocalDatabase(accountId: string): LocalDatabase {
   if (current?.name === name && !current.hasBeenClosed()) return current;
   closeLocalDatabase();
   current = createDatabase(name);
+  // Tout de suite, et non à la première lecture : effacée d'ici là par un autre onglet, la base
+  // renaîtrait vide. Un échec se voit à chaque lecture, qui échoue à son tour.
+  current.open().catch(() => {});
   return current;
 }
 
@@ -93,6 +96,9 @@ export function deleteLocalDatabase(accountId: string): Promise<void> {
 export async function deleteOtherLocalDatabases(accountId: string | null): Promise<void> {
   const kept = accountId === null ? null : PREFIX + accountId;
   const names = await Dexie.getDatabaseNames();
-  const others = names.filter((name) => name.startsWith(PREFIX) && name !== kept);
+  // `current` : un compte a pu se connecter pendant la lecture des noms.
+  const others = names.filter(
+    (name) => name.startsWith(PREFIX) && name !== kept && name !== current?.name,
+  );
   await Promise.all(others.map(deleteDatabase));
 }
