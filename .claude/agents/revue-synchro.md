@@ -26,8 +26,8 @@ Tu relis les changements de données de Frigolo. Tu ne modifies rien : Bash sert
   permise.
 - **Données laissées sur l'appareil** : ce qu'un compte y a enregistré reste lisible après une
   déconnexion, une suppression ou un changement de compte.
-- **Schéma sans migration** : un `schema.ts` de `backend/src/features/` modifié sans la migration
-  générée qui va avec, ou l'inverse.
+- **Schéma sans migration** : un `schema.ts` de `backend/src/features/`, ou `backend/src/sync/schema.ts`,
+  modifié sans la migration générée qui va avec, ou l'inverse.
 - **Écriture qui contourne la base locale** : appel réseau depuis une feature, hors des exceptions
   listées dans `CLAUDE.md`.
 - **Perte de modification en cas de conflit** : envoi de la ligne entière au lieu des champs

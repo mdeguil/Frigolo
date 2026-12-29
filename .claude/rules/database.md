@@ -40,3 +40,6 @@ paths:
   `src/data/sync/`, qui ne connaît encore que `lists`.
 - Durcir une règle de validation ou changer un message demande d'augmenter `SYNC_PROTOCOL` (`shared/`).
   La file d'un appareil survit à la mise à jour : la nouvelle version doit encore savoir l'envoyer.
+- Ajouter une table ou un champ aux messages demande aussi d'augmenter `SYNC_PROTOCOL`, même si l'ajout
+  semble compatible. Sinon une ancienne app note la version d'une liste sans ses articles, et ne les
+  demandera jamais, même mise à jour.

@@ -210,8 +210,8 @@ seul fichier, sans import relatif : le front refuse un import qui finit par `.ts
 
 ### Le moteur de synchro
 
-- Un cycle part aussi au démarrage, au retour du réseau, au retour au premier plan et à l'ouverture du
-  flux d'annonces. Seul un onglet visible en lance, et lui seul garde le flux ouvert. Passé en
+- Un cycle part aussi au démarrage, à la coupure et au retour du réseau, au retour au premier plan et à
+  l'ouverture du flux d'annonces. Seul un onglet visible en lance, et lui seul garde le flux ouvert. Passé en
   arrière-plan, il finit le cycle commencé et laisse son tour s'il l'attendait encore.
 - Un verrou du navigateur, distinct de celui des écritures, laisse passer un seul cycle à la fois entre
   tous les onglets. Sans `navigator.locks`, rien ne s'écrit ni ne se synchronise.
@@ -246,7 +246,9 @@ Leur format est dans `shared/src/index.ts`. `push` et `pull` portent la version 
 | 401 | pas de session |
 | 403 | en-tête `Origin` étranger |
 | 409 | la session est celle d'un autre compte |
+| 413 | requête de plus de 256 Ko |
 | 426 | autre version du protocole : l'app doit se mettre à jour |
+| 500 | erreur imprévue du serveur |
 
 Un envoi s'applique en une transaction. Une entrée refusée n'arrête pas les autres ; une erreur imprévue
 annule tout, et l'appareil renverra. Deux modifications d'un même champ : la dernière reçue gagne. Une liste
@@ -272,8 +274,9 @@ retour de Google afficherait l'app au lieu de joindre le serveur. Une nouvelle v
 l'utilisateur appuie sur « Recharger », ou à la réouverture après avoir fermé tous les onglets de l'app.
 
 Les données sont dans IndexedDB, à travers Dexie, avec une base par compte : les listes (`lists`), la file à
-envoyer (`outbox`), les refus à montrer (`refused`) et l'état de la synchro (`device`). L'app demande au navigateur de les garder, mais il
-peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la fermeture du navigateur.
+envoyer (`outbox`), les refus à montrer (`refused`) et l'état de la synchro (`device`). L'app demande au
+navigateur de les garder, mais il peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la
+fermeture du navigateur.
 
 Si la base ne répond pas en 5 secondes, ou si sa lecture échoue, l'écran des listes le dit et propose
 de recharger.
@@ -304,7 +307,9 @@ L'hébergeur n'est pas choisi. Il faudra :
   `backend/src/features/auth/auth.ts` ;
 - des sauvegardes automatiques de la base, quotidiennes ;
 - un seul processus du serveur à la fois : les appareils ouverts sont retenus en mémoire ;
-- un hébergeur qui laisse passer les flux SSE, sans les retenir ni les couper trop tôt.
+- un hébergeur qui laisse passer les flux SSE, sans les retenir ni les couper trop tôt ;
+- après un changement de protocole (`SYNC_PROTOCOL`), ne pas revenir à un ancien serveur : les apps déjà à
+  jour ne pourraient plus synchroniser.
 
 Limites connues, à traiter ou à accepter :
 
@@ -314,4 +319,8 @@ Limites connues, à traiter ou à accepter :
   seulement avec le compte ;
 - un flux d'annonces déjà ouvert survit jusqu'à 15 minutes à la fin de sa session (identifiants et versions
   seulement), et le nombre de flux par compte n'est pas limité ;
-- le journal du serveur peut contenir le nom des listes quand une requête SQL échoue.
+- le journal du serveur peut contenir le nom des listes quand une requête SQL échoue ;
+- supprimer son compte n'efface pas la copie gardée par un autre appareil, où la session paraît seulement
+  expirée ;
+- un serveur arrêté alors que l'appareil a du réseau se voit au bout de 5 minutes au plus, sous le nom
+  « Hors ligne ».
