@@ -53,6 +53,8 @@ export function RenameListForm({ list, onClose }: RenameListFormProps) {
         aria-label="Nom de la liste"
         maxLength={listNameSchema.maxLength ?? undefined}
         autoComplete="off"
+        // Le formulaire se ferme après l'écriture : ce qui serait tapé d'ici là serait perdu.
+        readOnly={isSaving}
         value={name}
         onChange={(event) => setName(event.target.value)}
       />

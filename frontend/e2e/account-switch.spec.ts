@@ -188,10 +188,12 @@ test("une modification ajoutée ailleurs pendant l'abandon n'est pas perdue", as
 
   await expect(page.getByText(/^3 modifications/)).toBeVisible();
   expect(await accountDatabases(page)).toEqual([database]);
+  await other.reload();
+  await expect(other.getByText(/^3 modifications/)).toBeVisible();
 
   await abandon.click();
-  // L'autre onglet suit : plus rien des listes d'Ana, puis le nouveau compte.
-  await expect(other.getByRole('listitem')).toHaveCount(0);
+  // L'autre onglet suit : la question disparaît, puis le nouveau compte.
+  await expect(other.getByText(/^3 modifications/)).toBeHidden();
   await other.getByRole('link', { name: 'Mon compte' }).click();
   for (const tab of [page, other]) await expect(tab.getByText(second.email)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();

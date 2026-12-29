@@ -2,7 +2,8 @@
 import 'fake-indexeddb/auto';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { eraseLocalDatabase, NO_LIMIT, openLocalDatabase } from '@/data/local-database';
 import { createList, deleteList, renameList } from '../mutations';
 import { getLists, type ListItem } from '../queries';
 import { ListsPage } from './ListsPage';
@@ -265,4 +266,137 @@ test('une suppression qui échoue le dit', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe("La liste n'a pas été supprimée.");
   expect(button('Supprimer').disabled).toBe(false);
   expect(document.activeElement).toBe(button('Annuler'));
+});
+
+/**
+ * Des lectures simulées qui se relancent : chacune lit une vraie table, et `change` y écrit, comme une
+ * synchro ou un autre onglet.
+ */
+async function showLive() {
+  const db = openLocalDatabase('ana');
+  const source = { lists: [courses], fails: false };
+  vi.mocked(getLists).mockImplementation(async () => {
+    await db.lists.count();
+    if (source.fails) throw new Error('base illisible');
+    return { lists: source.lists, received: true };
+  });
+  render(<ListsPage />);
+  await screen.findByRole('textbox', { name: 'Nouvelle liste' });
+
+  async function change(next: Partial<typeof source>) {
+    Object.assign(source, next);
+    const reads = vi.mocked(getLists).mock.calls.length;
+    await act(async () => {
+      const id = crypto.randomUUID();
+      await db.lists.add({ id, name: 'x', createdAt: '', deletedAt: null, version: 0 });
+      await vi.waitFor(() => expect(vi.mocked(getLists).mock.calls.length).toBeGreaterThan(reads));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+  return change;
+}
+
+afterEach(async () => {
+  vi.useRealTimers();
+  await eraseLocalDatabase('ana', NO_LIMIT);
+});
+
+test('une relecture en échec garde les listes et la saisie, et le dit', async () => {
+  const change = await showLive();
+  await userEvent.type(newName(), 'Marché');
+  await click('Renommer');
+  await userEvent.clear(editedName());
+  await userEvent.type(editedName(), 'Drive');
+
+  await change({ fails: true });
+
+  expect(screen.getByRole('alert').textContent).toBe(unreadable);
+  expect(button('Recharger')).toBeTruthy();
+  expect(newName().value).toBe('Marché');
+  expect(editedName().value).toBe('Drive');
+
+  await change({ fails: false });
+
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Recharger' })).toBeNull();
+  expect(newName().value).toBe('Marché');
+  expect(editedName().value).toBe('Drive');
+});
+
+test.each(['Renommer', 'Supprimer'])(
+  'liste partie ailleurs pendant « %s » : le focus va sur le titre',
+  async (action) => {
+    const change = await showLive();
+    await click(action);
+
+    await change({ lists: [] });
+
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  },
+);
+
+test('liste partie ailleurs : le focus resté hors de sa ligne ne bouge pas', async () => {
+  const change = await showLive();
+  await userEvent.type(newName(), 'Marché');
+
+  await change({ lists: [] });
+
+  expect(screen.queryByRole('listitem')).toBeNull();
+  expect(document.activeElement).toBe(newName());
+});
+
+test('la question de suppression est lue avec ses boutons', async () => {
+  await show();
+
+  await click('Supprimer');
+
+  for (const name of ['Annuler', 'Supprimer']) {
+    const describedBy = button(name).getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(describedBy)?.textContent?.replace(/\s/g, ' ')).toBe(
+      "Supprimer « Courses » ? C'est définitif.",
+    );
+  }
+});
+
+test('pendant le renommage : un seul envoi, champ figé, « Annuler » et Échap sans effet', async () => {
+  let finish = () => {};
+  vi.mocked(renameList).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await show();
+  await click('Renommer');
+  await userEvent.clear(editedName());
+  await userEvent.type(editedName(), 'Marché');
+
+  await userEvent.dblClick(button('Enregistrer'));
+  await userEvent.type(editedName(), ' bio{Enter}');
+  await click('Annuler');
+  fireEvent.keyDown(editedName(), { key: 'Escape' });
+
+  expect(renameList).toHaveBeenCalledOnce();
+  expect(editedName().readOnly).toBe(true);
+  expect(editedName().value).toBe('Marché');
+
+  await act(async () => finish());
+  expect(screen.queryByRole('textbox', { name: 'Nom de la liste' })).toBeNull();
+});
+
+test('pendant la suppression : un seul envoi et « Annuler » sans effet', async () => {
+  let finish = () => {};
+  vi.mocked(deleteList).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await show();
+  await click('Supprimer');
+
+  await userEvent.dblClick(button('Supprimer'));
+  await click('Annuler');
+
+  expect(deleteList).toHaveBeenCalledOnce();
+  expect(screen.getByText(/C'est définitif/)).toBeTruthy();
+  await act(async () => finish());
 });

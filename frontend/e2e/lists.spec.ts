@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import { createList, deleteList, listRow, renameList } from './support/lists';
 
@@ -11,6 +11,12 @@ function overflows(page: Page) {
   return page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
+}
+
+async function boundingBox(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('Élément invisible.');
+  return box;
 }
 
 for (const { device, viewport } of sizes) {
@@ -38,6 +44,46 @@ for (const { device, viewport } of sizes) {
       await page.reload();
 
       await expect(page.getByRole('listitem')).toHaveText([/Marché/]);
+    });
+
+    test('un double appui sur « Supprimer » ne supprime rien', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await page.goto('/');
+      const names = ['Courses', 'a'.repeat(200)];
+      for (const name of names) await createList(page, name);
+      await expect(page.getByText('Pas encore envoyée')).toHaveCount(0);
+
+      for (const isPending of [false, true]) {
+        if (isPending) {
+          await context.route('**/api/sync/push', (route) => route.abort());
+          for (const name of names) await renameList(page, name, `${name.slice(1)}b`);
+          names.splice(0, 2, ...names.map((name) => `${name.slice(1)}b`));
+          await expect(page.getByText('Pas encore envoyée')).toHaveCount(2);
+        }
+        for (const name of names) {
+          const row = listRow(page, name);
+          const trigger = row.getByRole('button', { name: 'Supprimer' });
+          for (const height of [0.1, 0.5, 0.9]) {
+            await trigger.scrollIntoViewIfNeeded();
+            const touched = await boundingBox(trigger);
+            await page.mouse.dblclick(
+              touched.x + touched.width / 2,
+              touched.y + touched.height * height,
+            );
+            await expect(page.getByRole('listitem')).toHaveCount(2);
+            // Le second appui a pu refermer la question.
+            if (!(await row.getByText("C'est définitif.").isVisible())) await trigger.click();
+            // Les deux boutons ne partagent aucune colonne : aucune hauteur ne les superpose.
+            const confirm = await boundingBox(row.getByRole('button', { name: 'Supprimer' }));
+            expect(confirm.x + confirm.width).toBeLessThanOrEqual(touched.x);
+            await row.getByRole('button', { name: 'Annuler' }).click();
+          }
+        }
+      }
     });
 
     test('un nom de 200 caractères sans espace tient dans l’écran', async ({

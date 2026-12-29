@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/ui/Button';
 import { deleteList } from '../mutations';
 import type { ListItem } from '../queries';
@@ -12,6 +12,7 @@ interface DeleteListConfirmationProps {
 export function DeleteListConfirmation({ list, onCancel, onDeleted }: DeleteListConfirmationProps) {
   const [status, setStatus] = useState<'idle' | 'deleting' | 'failed'>('idle');
   const cancelButton = useRef<HTMLButtonElement>(null);
+  const questionId = useId();
   const isDeleting = status === 'deleting';
 
   // Au départ et après un échec : le focus va sur le choix sans risque.
@@ -31,13 +32,28 @@ export function DeleteListConfirmation({ list, onCancel, onDeleted }: DeleteList
 
   return (
     <>
-      <p className="wrap-anywhere">Supprimer «&nbsp;{list.name}&nbsp;»&nbsp;? C'est définitif.</p>
-      <div className="flex justify-end gap-2">
-        <Button ref={cancelButton} variant="secondary" disabled={isDeleting} onClick={onCancel}>
-          Annuler
-        </Button>
-        <Button variant="danger" disabled={isDeleting} onClick={handleDelete}>
+      <p id={questionId} className="wrap-anywhere">
+        Supprimer «&nbsp;{list.name}&nbsp;»&nbsp;? C'est définitif.
+      </p>
+      {/* Un double appui sur « Supprimer » ne doit rien effacer : « Annuler » prend sa place, à
+          droite, et la suppression part à gauche. */}
+      <div className="flex justify-between gap-2">
+        <Button
+          variant="danger"
+          aria-describedby={questionId}
+          disabled={isDeleting}
+          onClick={handleDelete}
+        >
           Supprimer
+        </Button>
+        <Button
+          ref={cancelButton}
+          variant="secondary"
+          aria-describedby={questionId}
+          disabled={isDeleting}
+          onClick={onCancel}
+        >
+          Annuler
         </Button>
       </div>
       {status === 'failed' && (

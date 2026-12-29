@@ -7,10 +7,11 @@ import { NewListForm } from './NewListForm';
 export function ListsPage() {
   const state = useLists();
   const title = useRef<HTMLHeadingElement>(null);
+  const hasFailed = state.status === 'error' || (state.status === 'ready' && state.isOutdated);
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 p-6">
-      {/* Reçoit le focus après une suppression : la ligne qui l'avait n'existe plus. */}
+      {/* Reçoit le focus quand la ligne qui l'avait n'existe plus. */}
       <h1 ref={title} tabIndex={-1} className="font-display text-4xl text-primary">
         Mes listes
       </h1>
@@ -19,7 +20,7 @@ export function ListsPage() {
           Ouverture de tes listes…
         </p>
       )}
-      {state.status === 'error' && (
+      {hasFailed && (
         <div className="flex flex-col gap-3">
           <p role="alert" className="text-danger">
             Tes listes ne s'ouvrent pas sur cet appareil.
@@ -32,7 +33,7 @@ export function ListsPage() {
           {state.lists.length > 0 ? (
             <ul className="flex flex-col gap-3">
               {state.lists.map((list) => (
-                <ListRow key={list.id} list={list} onDeleted={() => title.current?.focus()} />
+                <ListRow key={list.id} list={list} onRemoved={() => title.current?.focus()} />
               ))}
             </ul>
           ) : state.received ? (
