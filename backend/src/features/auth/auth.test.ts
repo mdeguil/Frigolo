@@ -1,52 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { betterAuth } from 'better-auth';
-import { testUtils } from 'better-auth/plugins';
 import { count, eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../../test/global-setup.ts';
+import { createSignedInUser, createTestAuth, testAppUrl } from '../../../test/signed-in-user.ts';
 import { createDatabase } from '../../db/client.ts';
-import { authOptions } from './index.ts';
 import { account, session, user as userTable } from './schema.ts';
 
-const appUrl = 'http://localhost:5173';
+const appUrl = testAppUrl;
 const database = createDatabase(testDatabaseUrl);
 const { db } = database;
-
-/** Les réglages du serveur, plus le plugin qui crée des sessions sans passer par Google. */
-function createTestAuth(url: string) {
-  const config = {
-    appUrl: url,
-    authSecret: 'un-secret-de-test-de-32-caracteres',
-    googleClientId: 'identifiant',
-    googleClientSecret: 'secret',
-  };
-  return betterAuth({
-    ...authOptions(config, db),
-    plugins: [testUtils()],
-    // Les refus attendus ne doivent pas remplir la sortie des tests.
-    logger: { disabled: true },
-  });
-}
-
-const auth = createTestAuth(appUrl);
-const { test: helpers, internalAdapter } = await auth.$context;
-
-/** Une personne connectée avec Google, et les en-têtes de son navigateur. */
-async function createSignedInUser(name: string) {
-  const user = await helpers.saveUser(helpers.createUser({ name }));
-  await internalAdapter.createAccount({
-    userId: user.id,
-    providerId: 'google',
-    accountId: user.id,
-  });
-  return { user, headers: await helpers.getAuthHeaders({ userId: user.id }) };
-}
+const auth = createTestAuth(db);
 
 let user: { id: string; email: string };
 let headers: Headers;
 
 beforeEach(async () => {
-  ({ user, headers } = await createSignedInUser('Ana'));
+  ({ user, headers } = await createSignedInUser(auth, 'Ana'));
 });
 
 afterEach(() => {
@@ -110,7 +79,7 @@ async function countRows(userId: string) {
 }
 
 async function cookieFor(url: string) {
-  const instance = createTestAuth(url);
+  const instance = createTestAuth(db, url);
   const context = await instance.$context;
   const [cookie] = await context.test.getCookies({
     userId: user.id,
@@ -279,7 +248,7 @@ describe('compte', () => {
   });
 
   test("ne supprime rien du compte d'une autre personne", async () => {
-    const ben = await createSignedInUser('Ben');
+    const ben = await createSignedInUser(auth, 'Ben');
 
     expect((await deleteUser(headers)).status).toBe(200);
 

@@ -8,6 +8,13 @@
       "when": 1798469564295,
       "tag": "0000_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798538097715,
+      "tag": "0001_lists_and_sync",
+      "breakpoints": true
     }
   ]
 }
