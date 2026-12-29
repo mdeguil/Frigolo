@@ -1,5 +1,5 @@
-import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocalQuery } from '@/data/use-local-query';
 import { getLists, type ListItem } from '../queries';
 
 /** Une base bloquée par un autre onglet peut ne jamais répondre, sans erreur. */
@@ -17,17 +17,7 @@ export type ListsState = { status: 'loading' } | { status: 'error' } | ReadyStat
 
 /** Les listes de l'appareil, relues à chaque changement de la base, dans cet onglet ou un autre. */
 export function useLists(): ListsState {
-  const lastReady = useRef<ReadyState>(undefined);
-  const state = useLiveQuery(async (): Promise<ListsState> => {
-    // Une erreur devient un état : `useLiveQuery` la relancerait au rendu, et la page casserait.
-    try {
-      lastReady.current = { status: 'ready', isOutdated: false, ...(await getLists()) };
-      return lastReady.current;
-    } catch {
-      // Repasser à « error » démonterait les formulaires, avec leur saisie.
-      return lastReady.current ? { ...lastReady.current, isOutdated: true } : { status: 'error' };
-    }
-  }, []);
+  const state = useLocalQuery(getLists);
   const isWaiting = state === undefined;
   const [isSilent, setSilent] = useState(false);
 
@@ -37,6 +27,8 @@ export function useLists(): ListsState {
     return () => clearTimeout(timeout);
   }, [isWaiting]);
 
-  if (state) return state;
-  return { status: isSilent ? 'error' : 'loading' };
+  if (!state) return { status: isSilent ? 'error' : 'loading' };
+  // Repasser à « error » démonterait les formulaires, avec leur saisie.
+  if (!state.data) return { status: 'error' };
+  return { status: 'ready', isOutdated: state.hasFailed, ...state.data };
 }

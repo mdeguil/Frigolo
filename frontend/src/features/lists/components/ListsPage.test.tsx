@@ -268,6 +268,43 @@ test('une suppression qui échoue le dit', async () => {
   expect(document.activeElement).toBe(button('Annuler'));
 });
 
+/** Seconde par seconde : React ne repart qu'à la fin de chaque `act`. */
+async function wait(seconds: number) {
+  for (let second = 0; second < seconds; second += 1) {
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+  }
+}
+
+test('après une lecture qui échoue sans toucher la base, relit jusqu’à réussir', async () => {
+  vi.useFakeTimers();
+  // Aucune table n'est touchée : rien, dans la base, ne relancerait la lecture.
+  vi.mocked(getLists).mockRejectedValue(new Error('transaction refusée'));
+  render(<ListsPage />);
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  expect(screen.getByRole('alert').textContent).toContain(unreadable);
+
+  await wait(10);
+  expect(vi.mocked(getLists).mock.calls.length).toBeGreaterThan(2);
+  expect(screen.getByRole('alert').textContent).toContain(unreadable);
+
+  vi.mocked(getLists).mockResolvedValue({ lists: [courses], received: true });
+  await wait(3);
+
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByText('Courses')).toBeTruthy();
+});
+
+test('relit après un échec, et garde la saisie en cours', async () => {
+  const change = await showLive();
+  await change({ fails: true });
+  fireEvent.change(newName(), { target: { value: 'Marché' } });
+
+  vi.mocked(getLists).mockResolvedValue({ lists: [courses], received: true });
+
+  await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull(), { timeout: 4_000 });
+  expect(newName().value).toBe('Marché');
+});
+
 /**
  * Des lectures simulées qui se relancent : chacune lit une vraie table, et `change` y écrit, comme une
  * synchro ou un autre onglet.
