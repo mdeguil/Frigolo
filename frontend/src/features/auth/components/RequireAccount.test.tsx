@@ -110,14 +110,14 @@ test('garde l’écran monté quand l’état de la session change', () => {
 });
 
 test.each([
-  { change: 'le compte change', next: ben },
-  { change: 'la base du même compte est rouverte', next: account },
-])('remonte l’écran quand $change', ({ next }) => {
+  { change: 'le compte change', next: ben, nextKey: databaseKey },
+  { change: 'la base du même compte est rouverte', next: account, nextKey: databaseKey + 1 },
+])('remonte l’écran quand $change', ({ next, nextKey }) => {
   mounted.mockClear();
   state = { status: 'signed-in', account, session: 'active', databaseKey };
   renderRoutes();
 
-  changeState({ status: 'signed-in', account: next, session: 'active', databaseKey: 2 });
+  changeState({ status: 'signed-in', account: next, session: 'active', databaseKey: nextKey });
 
   expect(mounted).toHaveBeenCalledTimes(2);
 });

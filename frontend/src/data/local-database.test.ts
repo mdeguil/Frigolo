@@ -5,10 +5,10 @@ import {
   closeLocalDatabase,
   deleteOtherLocalDatabases,
   eraseLocalDatabase,
-  getDatabaseKey,
   getLocalDatabase,
   NO_LIMIT,
   openLocalDatabase,
+  reopenLocalDatabase,
 } from './local-database';
 import { recordChange } from './record-change';
 
@@ -92,15 +92,18 @@ test('une base impossible à ouvrir ne casse que ses lectures', async () => {
   expect(await openLocalDatabase('ana').lists.count()).toBe(0);
 });
 
-test('la clé change avec chaque base ouverte', () => {
+test('rouvrir dit si une nouvelle base s’est ouverte', async () => {
   openLocalDatabase('ana');
-  const first = getDatabaseKey();
-  openLocalDatabase('ana');
-  expect(getDatabaseKey()).toBe(first);
+  expect(await reopenLocalDatabase('ana')).toBe(false);
 
   closeLocalDatabase();
-  openLocalDatabase('ana');
-  expect(getDatabaseKey()).not.toBe(first);
+  expect(await reopenLocalDatabase('ana')).toBe(true);
+
+  closeLocalDatabase();
+  vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+    throw new DOMException('Accès refusé', 'SecurityError');
+  });
+  expect(await reopenLocalDatabase('ana')).toBe(false);
 });
 
 test('seules les bases des autres comptes sont effacées', async () => {

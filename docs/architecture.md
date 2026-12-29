@@ -149,7 +149,7 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
 - Une session expirée n'efface rien. Si une autre personne se connecte alors que des modifications
   attendent encore, un écran propose de revenir au premier compte ou de les abandonner. Abandonner
   demande du réseau : la session est relue, et la file recomptée. Si elle a grandi, rien n'est effacé et
-  l'écran montre le nouveau nombre.
+  l'écran montre le nouveau nombre. Si la base ne répond pas, il le dit et demande de recommencer.
 - Une écriture et un effacement ne se croisent jamais, même entre deux onglets : ils prennent le même
   verrou du navigateur (`navigator.locks`), partagé pour écrire, exclusif pour compter puis effacer. Une
   écriture qui attendait trouve la base fermée et échoue.

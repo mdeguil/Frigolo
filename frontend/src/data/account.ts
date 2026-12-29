@@ -5,9 +5,9 @@ import {
   closeLocalDatabase,
   deleteOtherLocalDatabases,
   eraseLocalDatabase,
-  getDatabaseKey,
   NO_LIMIT,
   openLocalDatabase,
+  reopenLocalDatabase,
 } from './local-database';
 
 const accountSchema = z.object({ id: z.string(), name: z.string(), email: z.string() });
@@ -37,7 +37,7 @@ export type AccountState =
       status: 'signed-in';
       account: Account;
       session: SessionStatus;
-      /** Change quand la base est rouverte : les écrans se remontent pour lire la nouvelle. */
+      /** Change quand la base du même compte est rouverte : les écrans se remontent pour la relire. */
       databaseKey: number;
     }
   // La session est celle de `next`, mais des modifications de `account` attendent encore.
@@ -55,6 +55,7 @@ const STORAGE_KEY = 'frigolo.account';
 // Un nouvel UUID à chaque départ ou changement de compte, lisible par tous les onglets.
 const DEPARTURES_KEY = 'frigolo.departures';
 
+let databaseKey = 0;
 let state: AccountState = initialState();
 // Les départs connus de cet onglet, même quand le stockage est bloqué.
 let departures = 0;
@@ -121,16 +122,17 @@ export async function signOut(): Promise<'signed-out' | 'unreachable'> {
 
 /**
  * Abandonne les modifications affichées de l'ancien compte et passe au nouveau. Si la file a grandi, ou si
- * la session n'est plus celle du nouveau compte, l'état le montre et rien n'est effacé.
+ * la session n'est plus celle du nouveau compte, l'état le montre et rien n'est effacé. `'blocked'` : la
+ * base ne répond pas, rien n'est effacé non plus.
  */
-export async function confirmAccountSwitch(): Promise<'done' | 'unreachable'> {
+export async function confirmAccountSwitch(): Promise<'done' | 'unreachable' | 'blocked'> {
   if (state.status !== 'switching') return 'done';
   const { next, pendingCount } = state;
   const answer = await askSession();
   if (answer.session === undefined) return 'unreachable';
   const isStillNext = answer.session?.user.id === next.id;
   await showSession(answer, isStillNext ? (pendingCount ?? NO_LIMIT) : 0);
-  return 'done';
+  return state.status === 'switching' && state.pendingCount === null ? 'blocked' : 'done';
 }
 
 /**
@@ -221,7 +223,7 @@ async function fetchSession(): Promise<Session | undefined> {
  */
 async function showSession(answer: SessionAnswer, acceptedLoss = 0): Promise<boolean> {
   if (answer.isOutdated() || answer.isOvertaken()) return false;
-  reopenDatabase();
+  void reopenDatabase();
   const { session } = answer;
   const known = knownAccount();
   if (!session) {
@@ -253,7 +255,7 @@ function followStoredAccount(): void {
     setState(signedIn(account, 'unknown'));
     void refreshAccount();
   } else {
-    reopenDatabase();
+    void reopenDatabase();
   }
 }
 
@@ -261,11 +263,13 @@ function followStoredAccount(): void {
  * Rouvre la base du compte affiché si un autre onglet l'a fermée, ou si elle n'a pas pu s'ouvrir. Un départ
  * retire le compte du stockage avant d'effacer la base : elle ne peut pas renaître ici.
  */
-function reopenDatabase(): void {
+async function reopenDatabase(): Promise<void> {
   const known = knownAccount();
   if (!known || !isStored(known)) return;
-  openLocalDatabase(known.id);
-  if (state.status === 'signed-in') setState(signedIn(known, state.session));
+  // Si elle échoue encore, les écrans restent : les remonter effacerait une saisie en cours pour rien.
+  if (!(await reopenLocalDatabase(known.id))) return;
+  databaseKey += 1;
+  if (state.status === 'signed-in') setState(signedIn(state.account, state.session));
 }
 
 /** Le compte dont la base est sur l'appareil. */
@@ -274,7 +278,7 @@ function knownAccount(): Account | undefined {
 }
 
 function signedIn(account: Account, session: SessionStatus): AccountState {
-  return { status: 'signed-in', account, session, databaseKey: getDatabaseKey() };
+  return { status: 'signed-in', account, session, databaseKey };
 }
 
 function forgetAccount(): Promise<void> {

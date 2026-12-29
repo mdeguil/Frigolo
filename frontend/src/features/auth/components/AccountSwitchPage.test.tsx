@@ -75,6 +75,16 @@ test('abandonne les modifications sur demande', async () => {
   expect(signInWithGoogle).not.toHaveBeenCalled();
 });
 
+test('dit que rien n’a été effacé quand la base ne répond pas', async () => {
+  vi.mocked(confirmAccountSwitch).mockResolvedValue('blocked');
+  renderPage(2);
+
+  await userEvent.click(button('Les abandonner et continuer avec Ben'));
+
+  expect(await screen.findByText(/^Rien n'a été effacé/)).toBeTruthy();
+  expect(button('Les abandonner et continuer avec Ben').disabled).toBe(false);
+});
+
 test('attend la réponse avant de proposer autre chose, puis explique qu’il faut du réseau', async () => {
   let finish = (_result: 'unreachable') => {};
   vi.mocked(confirmAccountSwitch).mockReturnValue(

@@ -23,5 +23,5 @@ export function RequireAccount() {
 
   // Le même arbre quel que soit l'état de la session : l'écran n'est remonté que pour une autre base,
   // celle d'un autre compte ou celle du même compte rouverte, sans rien garder de la première.
-  return <Outlet key={state.databaseKey} />;
+  return <Outlet key={`${state.account.id} ${state.databaseKey}`} />;
 }

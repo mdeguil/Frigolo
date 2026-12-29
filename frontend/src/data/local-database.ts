@@ -40,7 +40,10 @@ export type LocalDatabase = Dexie & {
   device: EntityTable<DeviceState, 'key'>;
 };
 
-/** `pendingCount` : ce qui attend encore dans la file. `null` : la base ne répond pas. */
+/**
+ * `erased` : vrai aussi pour une base laissée au prochain démarrage. `pendingCount` : ce qui attend encore
+ * dans la file, ou `null` si la base ne répond pas.
+ */
 export type Erasure = { erased: true } | { erased: false; pendingCount: number | null };
 
 /** Pour `eraseLocalDatabase` : tout ce qui attend peut être perdu. */
@@ -50,7 +53,6 @@ export const NO_LIMIT = Number.POSITIVE_INFINITY;
 const ERASURE_TIMEOUT = 2_000;
 
 let current: LocalDatabase | undefined;
-let databaseKey = 0;
 
 function createDatabase(name: string): LocalDatabase {
   const db = new Dexie(name) as LocalDatabase;
@@ -79,7 +81,6 @@ export function openLocalDatabase(accountId: string): LocalDatabase {
   if (current?.name === name && !current.hasFailed()) return current;
   closeLocalDatabase();
   current = createDatabase(name);
-  databaseKey += 1;
   // Tout de suite, et non à la première lecture : effacée d'ici là par un autre onglet, la base
   // renaîtrait vide. Un échec se voit à chaque lecture, qui échoue à son tour.
   current.open().catch(() => {});
@@ -91,9 +92,15 @@ export function getLocalDatabase(): LocalDatabase {
   return current;
 }
 
-/** Change avec chaque base ouverte : un écran déjà affiché doit alors relire la nouvelle. */
-export function getDatabaseKey(): number {
-  return databaseKey;
+/** Rouvre la base fermée ou en échec. `true` si une nouvelle s'est ouverte : les écrans doivent la relire. */
+export async function reopenLocalDatabase(accountId: string): Promise<boolean> {
+  const previous = current;
+  const db = openLocalDatabase(accountId);
+  if (db === previous) return false;
+  return db.open().then(
+    () => true,
+    () => false,
+  );
 }
 
 export function closeLocalDatabase(): void {
@@ -131,6 +138,8 @@ export async function eraseLocalDatabase(
       return { erased: true };
     });
   } catch {
+    // Quand tout peut être perdu, personne n'attend une base bloquée : elle part au prochain démarrage.
+    if (acceptedLoss === NO_LIMIT && leave()) return { erased: true };
     return { erased: false, pendingCount: null };
   } finally {
     stop();

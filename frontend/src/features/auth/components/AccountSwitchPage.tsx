@@ -18,13 +18,14 @@ interface AccountSwitchPageProps {
 export function AccountSwitchPage({ account, next, pendingCount }: AccountSwitchPageProps) {
   const { pathname } = useLocation();
   const { status, signIn } = useGoogleSignIn(pathname, account.email);
-  const [abandon, setAbandon] = useState<'idle' | 'pending' | 'unreachable'>('idle');
+  const [abandon, setAbandon] = useState<'idle' | 'pending' | 'unreachable' | 'blocked'>('idle');
   const isPending = status === 'pending' || abandon === 'pending';
 
   async function handleAbandon() {
     setAbandon('pending');
+    const result = await confirmAccountSwitch();
     // Une fois passé à l'autre compte, RequireAccount quitte la page. Si la file a grandi, elle reste.
-    setAbandon((await confirmAccountSwitch()) === 'unreachable' ? 'unreachable' : 'idle');
+    setAbandon(result === 'done' ? 'idle' : result);
   }
 
   return (
@@ -42,6 +43,11 @@ export function AccountSwitchPage({ account, next, pendingCount }: AccountSwitch
         {pendingCount === 1 ? "L'abandonner" : 'Les abandonner'} et continuer avec {next.name}
       </Button>
       {abandon === 'unreachable' && <NetworkError />}
+      {abandon === 'blocked' && (
+        <p role="alert" className="text-danger">
+          Rien n'a été effacé : les données de cet appareil ne répondent pas. Réessaie.
+        </p>
+      )}
     </main>
   );
 }

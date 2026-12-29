@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { EXPECTED_ACCOUNT_HEADER } from '@frigolo/shared';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { AccountState } from './account';
 
 const KEY = 'frigolo.account';
 const DEPARTURES_KEY = 'frigolo.departures';
@@ -77,6 +78,8 @@ const openApp = () => import('./account');
 
 const remember = () => localStorage.setItem(KEY, JSON.stringify(ana));
 
+const keyOf = (state: AccountState) => ('databaseKey' in state ? state.databaseKey : undefined);
+
 /** La base ouverte par l'app. */
 const localDatabase = async () => (await import('./local-database')).getLocalDatabase();
 
@@ -105,6 +108,22 @@ function holdDatabase(account: typeof ana) {
     };
     request.onerror = () => reject(request.error);
   });
+}
+
+const heldLocks: (() => void)[] = [];
+
+/** L'écriture d'un autre onglet, en cours jusqu'à l'appel de la fonction rendue. */
+function holdWriteLock(account: typeof ana) {
+  let finish = () => {};
+  const written = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  heldLocks.push(finish);
+  const writing = navigator.locks.request(nameOf(account), { mode: 'shared' }, () => written);
+  return () => {
+    finish();
+    return writing;
+  };
 }
 
 /** Ajoute des modifications en attente au compte affiché. */
@@ -168,6 +187,7 @@ afterEach(async () => {
   (await import('./local-database')).closeLocalDatabase();
   // Même après un échec : sinon, l'effacement attendrait sans fin.
   for (const database of heldDatabases.splice(0)) database.close();
+  for (const finish of heldLocks.splice(0)) finish();
   await Promise.all([ana, ben].map((account) => Dexie.delete(nameOf(account))));
   vi.unstubAllGlobals();
 });
@@ -810,6 +830,33 @@ describe('la base locale', () => {
     },
   );
 
+  test("une écriture bloquée ailleurs : l'abandon le dit, puis passe quand tout est accepté", async () => {
+    const { confirmAccountSwitch, getAccountState } = await openWithBenSession(2);
+    const finishWriting = holdWriteLock(ana);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    // Deux modifications acceptées, mais la file ne peut pas être recomptée.
+    const first = confirmAccountSwitch();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await first).toBe('blocked');
+    expect(getAccountState()).toEqual(switching(null));
+    expect(await (await localDatabase()).outbox.count()).toBe(2);
+
+    // Le nombre affiché est maintenant inconnu : tout est accepté.
+    const second = confirmAccountSwitch();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await second).toBe('done');
+    vi.useRealTimers();
+    expect(getAccountState()).toEqual(signedIn('active', ben));
+    expect(localStorage.getItem(KEY)).toBe(JSON.stringify(ben));
+    expect(await databaseNames()).toContain(nameOf(ana));
+
+    await finishWriting();
+    vi.resetModules();
+    await openApp();
+    await expectOnlyDatabase(ben);
+  });
+
   test("confirmer sans changement en cours n'efface rien", async () => {
     remember();
     const { confirmAccountSwitch, getAccountState } = await openApp();
@@ -965,7 +1012,7 @@ describe('la base locale', () => {
       fetchMock.mockImplementation(session);
       const { getAccountState, refreshAccount } = await openApp();
       await (await localDatabase()).open();
-      const before = getAccountState();
+      const before = keyOf(getAccountState());
       signOutInAnotherTab();
       await Dexie.delete(nameOf(ana));
       remember();
@@ -975,29 +1022,32 @@ describe('la base locale', () => {
       else await refreshAccount();
 
       await expectOnlyDatabase(ana);
-      const after = getAccountState();
-      expect(after).toMatchObject({ status: 'signed-in', account: ana });
+      expect(getAccountState()).toMatchObject({ status: 'signed-in', account: ana });
       // Une autre clé : les écrans déjà affichés se remontent (voir RequireAccount).
-      expect('databaseKey' in after && after.databaseKey).not.toBe(
-        'databaseKey' in before && before.databaseKey,
-      );
+      await vi.waitFor(() => expect(keyOf(getAccountState())).not.toBe(before));
     },
   );
 
-  test('une ouverture ratée est retentée', async () => {
+  test('une ouverture ratée est retentée, et les écrans ne se remontent que si elle réussit', async () => {
     const open = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
       throw new DOMException('Accès refusé', 'SecurityError');
     });
     remember();
     fetchMock.mockImplementation(anaSession);
-    const { refreshAccount } = await openApp();
-    const database = await localDatabase();
-    await vi.waitFor(() => expect(database.hasFailed()).toBe(true));
-    open.mockRestore();
-
-    await refreshAccount();
+    const { getAccountState, refreshAccount } = await openApp();
+    const before = keyOf(getAccountState());
+    for (let failure = 1; failure <= 3; failure += 1) {
+      const database = await localDatabase();
+      await vi.waitFor(() => expect(database.hasFailed()).toBe(true));
+      await settled();
+      expect(open).toHaveBeenCalledTimes(failure);
+      expect(keyOf(getAccountState())).toBe(before);
+      if (failure === 3) open.mockRestore();
+      await refreshAccount();
+    }
 
     await expectOnlyDatabase(ana);
+    await vi.waitFor(() => expect(keyOf(getAccountState())).not.toBe(before));
   });
 
   test('le ménage du démarrage épargne la base du compte arrivé entre-temps', async () => {
@@ -1023,23 +1073,14 @@ describe('la base locale', () => {
     const { getAccountState, signOut } = await openApp();
     const database = await localDatabase();
     await database.open();
-    let finish = () => {};
-    const writing = navigator.locks.request(
-      nameOf(ana),
-      { mode: 'shared' },
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const finishWriting = holdWriteLock(ana);
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const leaving = signOut();
     await vi.advanceTimersByTimeAsync(2_000);
     await leaving;
     vi.useRealTimers();
-    finish();
-    await writing;
+    await finishWriting();
 
     expect(getAccountState()).toEqual(signedOut);
     expect(database.hasBeenClosed()).toBe(true);
