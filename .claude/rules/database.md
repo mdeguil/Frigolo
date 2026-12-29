@@ -1,6 +1,7 @@
 ---
 paths:
   - "backend/**"
+  - "shared/**"
   - "frontend/src/data/**"
   - "frontend/src/features/**/queries.ts"
   - "frontend/src/features/**/mutations.ts"
@@ -10,7 +11,8 @@ paths:
 
 ## Serveur
 
-- Les tables d'une feature se décrivent dans `backend/src/features/<feature>/schema.ts` (Drizzle), puis
+- Les tables d'une feature se décrivent dans `backend/src/features/<feature>/schema.ts` (Drizzle), celles
+  de la synchro dans `backend/src/sync/schema.ts`, puis
   `npm run db:migration -- --name <nom>` génère la migration. Relire le fichier généré avant de le
   commiter, surtout s'il supprime quelque chose.
 - Une migration déjà fusionnée dans `main` ne se modifie jamais : on en génère une nouvelle.
@@ -20,11 +22,21 @@ paths:
   liée à un compte doit être couverte, avec un test.
 - Les tests du serveur se lancent avec `npm run db:test`, pas avec `npm run check`.
 
-## Base locale (PowerSync, jusqu'au lot 2)
+## Base locale (Dexie)
 
-- Le type d'une ligne se déduit du schéma (`Database['app_meta']`, dans `frontend/src/data/schema.ts`),
-  jamais réécrit à la main : toute colonne peut valoir `null`.
-- Dans PowerSync, une table locale est une vue : `ON CONFLICT` n'y marche pas. Lire, puis insérer ou
-  mettre à jour, dans une même transaction.
-- `vfs: 'auto'` bascule sans erreur sur une base en mémoire quand le navigateur n'a pas OPFS.
-  `is-database-persistent.ts` le détecte : ne pas retirer cet avertissement.
+- Chaque compte a sa base, décrite dans `frontend/src/data/local-database.ts`. Le type d'une ligne
+  synchronisée part de celui de `shared/` (`ListRecord extends ListRow`), jamais recopié à la main.
+- Une modification à envoyer s'écrit par `recordChange` (`src/data/record-change.ts`) : la ligne et la file
+  changent dans la même transaction, avec les seuls champs changés. Ce qui ne part jamais au serveur, comme
+  effacer un refus, s'écrit directement. Seule la synchro retire une ligne.
+- Un écran lit par `useLocalQuery`, avec une fonction de `queries.ts` qui ne change pas d'un rendu à l'autre.
+- Une version du schéma Dexie déjà fusionnée dans `main` (`db.version(1)`) ne se modifie jamais : on ajoute
+  la suivante.
+
+## Messages de synchro
+
+- Un champ ou une table s'ajoute partout : `schema.ts` et migration, déclaration à la synchro
+  (`backend/src/db/synced-table.ts`, `tables` dans `backend/src/sync/push.ts`), `shared/`, schéma Dexie et
+  `src/data/sync/`, qui ne connaît encore que `lists`.
+- Durcir une règle de validation ou changer un message demande d'augmenter `SYNC_PROTOCOL` (`shared/`).
+  La file d'un appareil survit à la mise à jour : la nouvelle version doit encore savoir l'envoyer.

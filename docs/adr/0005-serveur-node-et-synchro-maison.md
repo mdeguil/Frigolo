@@ -43,7 +43,9 @@ pour des besoins que Dexie couvre.
 - Les droits ne sont plus garantis par la base : chaque route doit les vérifier, avec un test qui prouve
   qu'un non-membre ne lit rien.
 - `npm run dev` demande Docker.
-- D'ici au lot 2, PowerSync et la page d'accueil provisoire restent en place.
+- Depuis le lot 2, PowerSync est parti : la base du navigateur est Dexie, et « Mes listes » remplace la
+  page d'accueil provisoire.
+- Le serveur retient en mémoire les appareils ouverts : un seul processus peut les prévenir.
 
 ## Test sur iPhone
 

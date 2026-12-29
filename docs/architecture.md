@@ -5,10 +5,11 @@ Le dépôt sépare le front et le back, chacun rangé par feature :
 ```
 frontend/   app React (PWA), tests unitaires et parcours Playwright
 backend/    serveur Node et base PostgreSQL
+shared/     format des messages de synchro, commun au front et au serveur
 docs/       architecture, décisions et guides
 ```
 
-Ce sont deux espaces de travail npm, avec un seul `package-lock.json`. La racine garde ce qui est
+Ce sont trois espaces de travail npm, avec un seul `package-lock.json`. La racine garde ce qui est
 commun : Biome, commitlint, lefthook et les scripts, qui appellent ceux de chaque partie.
 
 Une feature porte le même nom des deux côtés : `auth` a ses écrans dans `frontend/src/features/auth` et
@@ -33,6 +34,7 @@ navigateur                                       serveur Node
 | `src/app` | Point d'entrée, routes, providers, en-tête, styles | présent |
 | `src/features/auth` | Connexion, page du compte, bandeau de session expirée | présent |
 | `src/features/lists` | Écran « Mes listes » : créer, renommer, supprimer | présent |
+| `src/features/sync-status` | État de la synchro dans l'en-tête, modifications refusées | présent |
 | `src/features/app-update` | Service worker et bandeau de mise à jour | présent |
 | `src/features/…` | `items`, `sharing`… | à venir |
 | `src/data` | Base locale, synchro (`sync/`), compte de l'appareil, client des comptes | présent |
@@ -67,10 +69,10 @@ backend/
     config.ts             lit et vérifie les variables d'environnement
     app.ts                assemble les routes
     static.ts             sert l'app construite
-    db/                   connexion à PostgreSQL et migrations
+    db/                   connexion à PostgreSQL, migrations, ce qu'une feature déclare à la synchro
     features/auth/        tables et réglages de Better Auth
     features/lists/       tables, droits et règles d'écriture des listes
-    sync/                 routes push, pull et events ; appareils ouverts (hub.ts)
+    sync/                 routes push, pull et events ; appareils ouverts (hub.ts) ; table sync_clients
   scripts/                préparation de `npm run dev` : backend/.env, puis la base
   test/                   préparation des bases de test
 ```
@@ -109,9 +111,10 @@ autres, dont `index.html` et le service worker, sont revérifiés à chaque fois
 
 ### Base de données
 
-Chaque feature décrit ses tables dans son `schema.ts`. Pour changer la base :
+Chaque feature décrit ses tables dans son `schema.ts`, et la synchro dans `src/sync/schema.ts`. Pour changer
+la base :
 
-1. modifier `backend/src/features/<feature>/schema.ts` ;
+1. modifier le `schema.ts` concerné ;
 2. lancer `npm run db:start`, puis `npm run db:migration -- --name <nom>` : drizzle-kit écrit la
    migration dans `backend/migrations/`, puis elle est appliquée à la base locale ;
 3. relire le fichier généré ;
@@ -171,8 +174,7 @@ app  →  features  →  data, ui, lib
   `lib`. `data` et `ui` n'importent que `lib`, et `lib` n'importe aucun autre dossier.
 - Une feature s'importe seulement par son `index.ts` : `@/features/lists`, jamais
   `@/features/lists/queries`. À l'intérieur d'une feature, les imports sont relatifs.
-- `dexie` et `better-auth` ne s'importent que dans `src/data`. Le hook d'une feature qui lit la base
-  utilise `dexie-react-hooks`.
+- `dexie` et `better-auth` ne s'importent que dans `src/data`.
 
 Biome refuse ces imports, y compris par chemin relatif : voir `noRestrictedImports` dans
 `frontend/biome.json`.
@@ -180,13 +182,20 @@ Il ne voit pas une feature qui s'importe elle-même par son alias : à éviter, 
 Dans Biome, un `override` remplace les options de la règle au lieu de les compléter : chaque bloc
 répète donc toutes ses interdictions.
 
+Un hook lit la base avec `useLocalQuery` (`src/data/use-local-query.ts`), qui enveloppe
+`dexie-react-hooks` : une lecture qui échoue devient un état, et elle est retentée.
+
 Back :
 
 ```
 server  →  app  →  sync  →  features  →  db, config
 ```
 
-Une feature s'importe par son `index.ts` et n'importe ni `app` ni `server` : voir `backend/biome.json`.
+Une feature s'importe par son `index.ts` et n'importe ni `sync`, ni `app`, ni `server` : voir
+`backend/biome.json`.
+
+`shared/` ne dépend que de Zod. Le front et le serveur l'importent par `@frigolo/shared`. Il tient dans un
+seul fichier, sans import relatif : le front refuse un import qui finit par `.ts`.
 
 ## Trajet d'une écriture
 
@@ -205,10 +214,10 @@ Une feature s'importe par son `index.ts` et n'importe ni `app` ni `server` : voi
   flux d'annonces. Seul un onglet visible en lance, et lui seul garde le flux ouvert. Passé en
   arrière-plan, il finit le cycle commencé et laisse son tour s'il l'attendait encore.
 - Un verrou du navigateur, distinct de celui des écritures, laisse passer un seul cycle à la fois entre
-  tous les onglets. Sans `navigator.locks`, rien n'est synchronisé.
+  tous les onglets. Sans `navigator.locks`, rien ne s'écrit ni ne se synchronise.
 - Chaque cycle prévoit le suivant : 5 minutes après une réussite, car le flux peut mourir sans erreur.
-  Après un échec, 1 s, puis en doublant jusqu'à 60 s ; une nouvelle écriture ou le retour du réseau
-  remet ce délai à zéro. La file n'est vidée que de ce que le serveur a reçu.
+  Après un échec, 1 s, puis en doublant jusqu'à 60 s ; une nouvelle écriture, le retour du réseau ou au
+  premier plan remet ce délai à zéro. La file n'est vidée que de ce que le serveur a reçu.
 - Session refusée ou autre compte connecté : la session est relue. Si elle a vraiment expiré ou changé, le
   moteur attend qu'elle redevienne active ; sinon, il réessaie après 60 s. Version trop ancienne : il
   s'arrête jusqu'au rechargement et cherche une mise à jour, tout de suite, puis à chaque retour du réseau
@@ -220,7 +229,41 @@ Une feature s'importe par son `index.ts` et n'importe ni `app` ni `server` : voi
   modifications d'une même ouverture, 100 au plus.
 - L'état (`syncing`, `idle`, `unreachable`…) est écrit dans la table `device`, que lisent tous les onglets.
 
-La [conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md) explique ces choix.
+### Les messages
+
+Leur format est dans `shared/src/index.ts`. `push` et `pull` portent la version du protocole
+(`SYNC_PROTOCOL`) et le compte (`accountId`).
+
+| Message | L'appareil envoie | Le serveur répond |
+| --- | --- | --- |
+| `push` | `clientId` et 1 à 100 entrées : numéro, table, ligne, création ou modification, champs changés | le dernier numéro reçu (`lastSeq`) et les refus |
+| `pull` | la version qu'il connaît de chaque liste | les listes qui diffèrent, et celles à retirer (`removed`) |
+| `events` | rien | pour chaque liste changée : identifiant et version |
+
+| Statut de `push` ou `pull` | Cause |
+| --- | --- |
+| 400 | message mal formé |
+| 401 | pas de session |
+| 403 | en-tête `Origin` étranger |
+| 409 | la session est celle d'un autre compte |
+| 426 | autre version du protocole : l'app doit se mettre à jour |
+
+Un envoi s'applique en une transaction. Une entrée refusée n'arrête pas les autres ; une erreur imprévue
+annule tout, et l'appareil renverra. Deux modifications d'un même champ : la dernière reçue gagne. Une liste
+supprimée ne change plus : la modification est acceptée, sans effet. À la réception, l'appareil pose l'état
+du serveur, puis remet par-dessus ses modifications en attente.
+
+### Les refus
+
+Le serveur refuse une entrée invalide (`invalid`), qui vise une liste inaccessible (`not-found`) ou qui crée
+un identifiant déjà pris (`already-exists`). Il rend l'état actuel de la ligne, s'il est lisible. L'appareil
+retire l'entrée de la file, puis rétablit cet état ; sans lui, il retire la ligne et ce qui l'attendait encore.
+
+Un message par liste s'affiche sous l'en-tête jusqu'à « J'ai compris ». Il reste sur l'appareil. Si la
+réponse se perd, les refus ne le sont pas : `sync_clients` garde ceux du dernier envoi et les redonne.
+
+La [conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md) explique ces choix. En cas
+d'écart, le code et cette page font foi.
 
 ## Hors ligne
 
@@ -228,7 +271,8 @@ Le service worker met en cache toute l'app au premier chargement. Il n'intercept
 retour de Google afficherait l'app au lieu de joindre le serveur. Une nouvelle version s'applique quand
 l'utilisateur appuie sur « Recharger », ou à la réouverture après avoir fermé tous les onglets de l'app.
 
-Les données sont dans IndexedDB, à travers Dexie. L'app demande au navigateur de les garder, mais il
+Les données sont dans IndexedDB, à travers Dexie, avec une base par compte : les listes (`lists`), la file à
+envoyer (`outbox`), les refus à montrer (`refused`) et l'état de la synchro (`device`). L'app demande au navigateur de les garder, mais il
 peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la fermeture du navigateur.
 
 Si la base ne répond pas en 5 secondes, ou si sa lecture échoue, l'écran des listes le dit et propose
@@ -238,8 +282,8 @@ de recharger.
 
 | Commande | Ce qu'elle teste | Base |
 | --- | --- | --- |
-| `npm run check` | Front : tests unitaires ; les deux : lint et typecheck | aucune |
-| `npm run db:test` | Serveur, avec Vitest | `frigolo_test`, recréée à chaque fois |
+| `npm run check` | Front : tests unitaires et build ; les trois espaces : lint et typecheck | aucune |
+| `npm run db:test` | Serveur et messages de `shared/`, avec Vitest | `frigolo_test`, recréée à chaque fois |
 | `npm run e2e` | Parcours Playwright sur le build de production | `frigolo_e2e`, recréée à chaque fois |
 
 `db:test` et `e2e` demandent `npm run db:start` et ne lisent pas `backend/.env`. Sans Docker, donner un
@@ -258,4 +302,16 @@ L'hébergeur n'est pas choisi. Il faudra :
   contourne la limite. Sans cet en-tête, la limite est commune à tous, et un visiteur peut bloquer la
   connexion des autres. Si l'hébergeur fait autrement, régler `advanced.ipAddress` dans
   `backend/src/features/auth/auth.ts` ;
-- des sauvegardes automatiques de la base, quotidiennes.
+- des sauvegardes automatiques de la base, quotidiennes ;
+- un seul processus du serveur à la fois : les appareils ouverts sont retenus en mémoire ;
+- un hébergeur qui laisse passer les flux SSE, sans les retenir ni les couper trop tôt.
+
+Limites connues, à traiter ou à accepter :
+
+- restaurer une ancienne sauvegarde ferait disparaître des appareils, sans message, les listes créées depuis,
+  et reviendrait aux anciens noms ;
+- `sync_clients` grossit d'une petite ligne par ouverture de l'app qui envoie des modifications, effacée
+  seulement avec le compte ;
+- un flux d'annonces déjà ouvert survit jusqu'à 15 minutes à la fin de sa session (identifiants et versions
+  seulement), et le nombre de flux par compte n'est pas limité ;
+- le journal du serveur peut contenir le nom des listes quand une requête SQL échoue.

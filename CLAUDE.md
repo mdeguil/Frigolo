@@ -2,8 +2,8 @@
 
 Web app de listes de courses partagées, installable (PWA) et utilisable hors ligne. Web uniquement.
 Feuille de route : liste partagée (V1), recettes qui remplissent la liste (V2), import de recettes
-par IA, puis stock simplifié. État actuel : comptes Google (serveur Node),
-pas encore de fonctionnalité métier. PowerSync reste en place jusqu'au lot 2.
+par IA, puis stock simplifié. État actuel : comptes Google et listes personnelles (créer, renommer,
+supprimer), synchronisées entre appareils. Les articles et le partage viendront ensuite.
 
 ## Commandes
 
@@ -22,7 +22,7 @@ pas encore de fonctionnalité métier. PowerSync reste en place jusqu'au lot 2.
 
 ## Architecture
 
-Deux espaces de travail npm, chacun avec son `package.json`. Les commandes se lancent à la racine.
+Trois espaces de travail npm, chacun avec son `package.json`. Les commandes se lancent à la racine.
 
 `frontend/`, l'app React :
 
@@ -39,9 +39,12 @@ build : imports relatifs avec `.ts`, pas d'`enum` ni de propriétés de construc
 
 - `src/features/<nom>` : tables (`schema.ts`), droits, règles et tests d'une feature ; `index.ts` est
   sa seule porte d'entrée
+- `src/sync` : routes de synchro (envoi, réception, annonces)
 - `src/db` : connexion et migrations ; `src/app.ts` : routes ; `src/server.ts` : démarrage
 - `test` : préparation des bases de test
 - `migrations` : généré depuis les `schema.ts` par `npm run db:migration -- --name <nom>`
+
+`shared/` : le format des messages de synchro (Zod), commun au front et au serveur, dans `src/index.ts`.
 
 Une feature porte le même nom des deux côtés. Un dossier n'est créé que s'il contient un vrai fichier.
 Détails : `docs/architecture.md`. Décisions : `docs/adr/`.
@@ -50,14 +53,16 @@ Dépendances du front, vérifiées par Biome (`noRestrictedImports` dans `fronte
 
 - `app` importe `features`, qui importent `data`, `ui` et `lib`. Jamais dans l'autre sens.
 - Une feature s'importe seulement par `@/features/<nom>`. À l'intérieur, imports relatifs.
-- `@powersync/web` et `better-auth` ne s'importent que dans `src/data`.
+- `dexie` et `better-auth` ne s'importent que dans `src/data`.
+
+Un hook lit la base avec `useLocalQuery` (`@/data/use-local-query`).
 
 React : un composant par fichier, du même nom ; le chargement de données vit dans un hook, jamais dans
 un composant d'affichage.
 
 ## Règles hors ligne (non négociables)
 - Un écran lit et écrit uniquement dans la base locale. Jamais d'appel réseau direct depuis une feature.
-- Exceptions, dans `src/data` : connexion, déconnexion, suppression du compte, création et acceptation d'une invitation. L'interface dit clairement qu'il faut du réseau. La session se vérifie aussi au démarrage et au retour du réseau, sans jamais retarder l'affichage d'un compte connu.
+- Exceptions, dans `src/data` : connexion, déconnexion, suppression du compte, création et acceptation d'une invitation. L'interface dit clairement qu'il faut du réseau. La session se vérifie aussi au démarrage, au retour du réseau et au retour au premier plan, sans jamais retarder l'affichage d'un compte connu.
 - Identifiants : UUID générés sur l'appareil.
 - Suppression douce (`deleted_at`), jamais de suppression physique depuis l'app, sauf la suppression du compte, qui efface réellement ses données.
 - Une modification n'envoie que les champs changés, pour que deux personnes puissent modifier le même article.
@@ -79,7 +84,7 @@ Code, noms de fichiers et identifiants en anglais. Interface, commits, PR et doc
 
 ## Terminé, c'est
 
-- `npm run check` et `npm run e2e` passent, et `npm run db:test` si `backend/` a changé.
+- `npm run check` et `npm run e2e` passent, et `npm run db:test` si `backend/` ou `shared/` a changé.
 - Le changement marche hors ligne, ou n'a pas d'effet sur le hors ligne.
 - Un comportement nouveau a son test.
 - La documentation touchée par le changement est à jour.
