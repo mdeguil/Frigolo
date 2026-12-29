@@ -2,6 +2,7 @@ import type { ListRow, PushEntry, PushRequest, PushResponse } from '@frigolo/sha
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Database, Transaction } from '../db/client.ts';
 import type { SyncedTable } from '../db/synced-table.ts';
+import { user } from '../features/auth/index.ts';
 import { listMembers, lists, listsSync } from '../features/lists/index.ts';
 import { syncClients } from './schema.ts';
 
@@ -13,6 +14,19 @@ export interface ListChange {
   id: string;
   version: number;
   memberIds: string[];
+}
+
+/**
+ * Retient le compte jusqu'à la fin de l'envoi : sa suppression attend, au lieu de prendre les mêmes
+ * verrous dans l'autre ordre. Rend `false` s'il est déjà supprimé.
+ */
+async function lockAccount(tx: Transaction, userId: string) {
+  const found = await tx
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.id, userId))
+    .for('key share');
+  return found.length > 0;
 }
 
 /** La ligne de l'appareil, verrouillée : ses envois passent l'un après l'autre. */
@@ -73,8 +87,9 @@ export function applyPush(
   db: Database,
   userId: string,
   { clientId, entries }: PushRequest,
-): Promise<{ response: PushResponse; changes: ListChange[] } | 'account-changed'> {
+): Promise<{ response: PushResponse; changes: ListChange[] } | 'account-changed' | 'signed-out'> {
   return db.transaction(async (tx) => {
+    if (!(await lockAccount(tx, userId))) return 'signed-out';
     const client = await lockClient(tx, userId, clientId);
     if (client.userId !== userId) return 'account-changed';
 
@@ -103,10 +118,14 @@ export function applyPush(
     }
 
     const lastSeq = Math.max(client.lastSeq, ...sent);
-    await tx
-      .update(syncClients)
-      .set({ lastSeq, refusals })
-      .where(eq(syncClients.clientId, clientId));
+    // Un envoi sans rien de nouveau est peut-être un ancien, arrivé en retard : l'écrire ferait
+    // oublier les refus du dernier.
+    if (pending.length > 0) {
+      await tx
+        .update(syncClients)
+        .set({ lastSeq, refusals })
+        .where(eq(syncClients.clientId, clientId));
+    }
 
     const changes = await findChanges(tx, userId, accepted, versionsBefore);
     return { response: { lastSeq, refused }, changes };

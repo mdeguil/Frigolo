@@ -94,6 +94,21 @@ describe('version différente', () => {
   });
 });
 
+// L'appareil demande avec la version 0 une liste dont il veut l'état du serveur.
+test('la version 0 rend toujours la liste, vivante ou supprimée', async () => {
+  expect(await pull({ [listId]: 0 })).toEqual({
+    lists: [{ version: 1, list: row(listId, 'Courses') }],
+    removed: [],
+  });
+
+  await apply(ana, update(listId, { deletedAt }));
+
+  expect(await pull({ [listId]: 0 })).toEqual({
+    lists: [{ version: 2, list: row(listId, 'Courses', { deletedAt }) }],
+    removed: [],
+  });
+});
+
 test.each(['de Ben', 'inconnue'])('une liste %s ne rend que son identifiant', async (kind) => {
   const id = kind === 'de Ben' ? bensList : randomUUID();
 

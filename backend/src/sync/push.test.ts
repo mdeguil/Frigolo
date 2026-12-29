@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { PushEntry } from '@frigolo/shared';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../test/global-setup.ts';
 import { createSignedInUser, createTestAuth } from '../../test/signed-in-user.ts';
+import { backendPid, deferred } from '../../test/wait-until-blocked.ts';
 import { createDatabase } from '../db/client.ts';
+import { user } from '../features/auth/index.ts';
 import { lists, listsSync } from '../features/lists/index.ts';
 import { applyPush } from './push.ts';
 import { syncClients } from './schema.ts';
@@ -54,7 +56,7 @@ async function push(user: { id: string }, entries: PushEntry[], clientId = devic
     clientId,
     entries,
   });
-  if (result === 'account-changed') throw new Error('envoi refusé : autre compte');
+  if (typeof result === 'string') throw new Error(`envoi refusé : ${result}`);
   return result;
 }
 
@@ -118,6 +120,70 @@ describe('envois répétés', () => {
     const next = await push(ana, [create(3, listId, 'Courses')]);
     expect(next.response).toEqual({ lastSeq: 3, refused: [] });
     expect(await readClient(device)).toMatchObject({ lastSeq: 3, refusals: [] });
+  });
+});
+
+// Le réseau peut livrer un ancien envoi après un plus récent.
+test('un ancien envoi arrivé en retard n’efface pas les refus du dernier', async () => {
+  const first = [create(1, listId, 'Courses')];
+  const second = [rename(2, listId, '')];
+  await push(ana, first);
+  const refused = await push(ana, second);
+
+  const late = await push(ana, first);
+  const again = await push(ana, second);
+
+  expect(late.response).toEqual({ lastSeq: 2, refused: [] });
+  expect(again.response).toEqual(refused.response);
+  expect(again.response.refused).toMatchObject([{ seq: 2, reason: 'invalid' }]);
+});
+
+describe('suppression du compte', () => {
+  test('un envoi après la suppression ne fait rien', async () => {
+    await db.delete(user).where(eq(user.id, ana.id));
+
+    const result = await applyPush(db, ana.id, {
+      protocol: 1,
+      accountId: ana.id,
+      clientId: device,
+      entries: [create(1, listId, 'Courses')],
+    });
+
+    expect(result).toBe('signed-out');
+    expect(await readClient(device)).toBeUndefined();
+  });
+
+  test('une suppression pendant un envoi attend sa fin, sans blocage croisé', async () => {
+    await push(ana, [create(1, listId, 'Courses')]);
+    // L'envoi s'arrête au milieu, ses verrous pris.
+    const reached = deferred<void>();
+    const resume = deferred<void>();
+    const realApply = listsSync.apply;
+    vi.spyOn(listsSync, 'apply').mockImplementationOnce(async (...args) => {
+      reached.resolve();
+      await resume.promise;
+      return realApply(...args);
+    });
+    const pushing = push(ana, [create(2, randomUUID(), 'Marché')]);
+    await reached.promise;
+
+    const deleter = deferred<number>();
+    const deleting = db.transaction(async (tx) => {
+      deleter.resolve(await backendPid(tx));
+      await tx.delete(user).where(eq(user.id, ana.id));
+    });
+    const pid = await deleter.promise;
+    await vi.waitFor(async () => {
+      const { rows } = await db.execute(
+        sql`select 1 from pg_stat_activity where pid = ${pid} and wait_event_type = 'Lock'`,
+      );
+      expect(rows).toHaveLength(1);
+    });
+    resume.resolve();
+
+    const results = await Promise.allSettled([pushing, deleting]);
+    expect(results.map((result) => result.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(await readList(listId)).toBeUndefined();
   });
 });
 

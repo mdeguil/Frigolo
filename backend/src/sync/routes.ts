@@ -61,6 +61,7 @@ export function syncRoutes({ db, auth, appUrl }: SyncOptions): Hono {
     if (received instanceof Response) return received;
 
     const result = await applyPush(db, received.userId, received.message);
+    if (result === 'signed-out') return context.json({ error: 'signed-out' }, 401);
     if (result === 'account-changed') return context.json({ error: 'account-changed' }, 409);
     return context.json(result.response);
   });

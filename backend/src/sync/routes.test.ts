@@ -9,6 +9,7 @@ import {
   testAppUrl,
   testAuthConfig,
 } from '../../test/signed-in-user.ts';
+import { backendPid, deferred, waitUntilBlocking } from '../../test/wait-until-blocked.ts';
 import { createApp } from '../app.ts';
 import { createDatabase } from '../db/client.ts';
 import { createAuth } from '../features/auth/index.ts';
@@ -159,6 +160,31 @@ test('refuse l’appareil d’un autre compte', async () => {
 
   expect([response.status, response.body]).toEqual([409, { error: 'account-changed' }]);
   expect(await stored()).toEqual(before);
+});
+
+test('répond 401 quand le compte est supprimé pendant l’envoi', async () => {
+  const dora = await createSignedInUser(testAuth, 'Dora');
+  const locked = deferred<number>();
+  const commit = deferred<void>();
+  // La suppression n'est pas encore validée quand la session est lue.
+  const deleting = db.transaction(async (tx) => {
+    await tx.execute(sql`delete from "user" where id = ${dora.user.id}`);
+    locked.resolve(await backendPid(tx));
+    await commit.promise;
+  });
+  const pid = await locked.promise;
+
+  const sending = send(
+    'push',
+    { ...messages.push(), accountId: dora.user.id },
+    { headers: dora.headers },
+  );
+  await waitUntilBlocking(db, pid);
+  commit.resolve();
+  await deleting;
+
+  const response = await sending;
+  expect([response.status, response.body]).toEqual([401, { error: 'signed-out' }]);
 });
 
 test('accepte le plus lourd des envois permis', async () => {

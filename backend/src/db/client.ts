@@ -13,7 +13,15 @@ export function createDatabase(url: string): { db: Database; close: () => Promis
     lock_timeout: 5000,
     idle_in_transaction_session_timeout: 10_000,
   });
-  // Sans écouteur, la coupure d'une connexion au repos arrêterait le serveur.
-  pool.on('error', (error) => console.error('Connexion à PostgreSQL perdue :', error.message));
+  // Une erreur sans écouteur arrête Node, et le pool retire le sien d'une connexion qu'il prête.
+  pool.on('connect', (client) => {
+    // Une coupure peut donner deux erreurs : une seule est signalée.
+    client.once('error', (error) =>
+      console.error('Connexion à PostgreSQL perdue :', error.message),
+    );
+    client.on('error', () => {});
+  });
+  // Le pool répète l'erreur d'une connexion au repos, déjà signalée.
+  pool.on('error', () => {});
   return { db: drizzle(pool), close: () => pool.end() };
 }
