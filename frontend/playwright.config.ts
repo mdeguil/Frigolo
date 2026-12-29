@@ -20,7 +20,9 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
+      // Dès qu'un service worker contrôle la page, `route` n'y voit plus les envois : les parcours qui
+      // bloquent la synchro ne bloqueraient rien. `service-worker.spec.ts` le garde.
+      use: { ...devices['Desktop Safari'], serviceWorkers: 'block' },
       // Playwright ne sait piloter les service workers que dans Chromium.
       testIgnore: ['offline.spec.ts', 'server.spec.ts'],
     },

@@ -28,6 +28,8 @@ paths:
   `mutations.ts` de la feature, avec une fabrique (`vi.mock(chemin, () => ({ … }))`). Jamais le hook.
 - Le contexte par défaut de Playwright équivaut à la navigation privée : WebKit y garde la base en
   mémoire. Pour tester la persistance, partir de `persistence.spec.ts`.
-- Playwright ne pilote les service workers que dans Chromium. Le hors ligne sur iPhone se vérifie à
-  la main.
+- Playwright ne pilote les service workers que dans Chromium. Dans WebKit, ils sont bloqués
+  (`serviceWorkers: 'block'`) : dès que l'un contrôle la page, `route` n'y voit plus les envois, et un
+  parcours qui bloque la synchro ne bloque rien. `service-worker.spec.ts` les garde, dans les deux
+  navigateurs. Le hors ligne sur iPhone se vérifie à la main.
 - On ne désactive pas un test pour faire passer la CI.

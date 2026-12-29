@@ -62,7 +62,10 @@ test('une liste créée dans un onglet apparaît dans l’autre et part, même s
 
   await expect(listRow(other, 'Courses')).toBeVisible();
   await expect.poll(() => readTable(other, 'outbox')).toEqual([]);
-  expect(await readTable(other, 'lists')).toMatchObject([{ name: 'Courses', version: 1 }]);
+  // La file se vide dès l'envoi ; la version n'arrive qu'à la réception qui suit.
+  await expect
+    .poll(() => readTable(other, 'lists'))
+    .toMatchObject([{ name: 'Courses', version: 1 }]);
 });
 
 test('un autre appareil suit les changements, l’en-tête les dit, un autre compte ne voit rien', async ({
@@ -114,6 +117,42 @@ test('un autre appareil suit les changements, l’en-tête les dit, un autre com
   await expect(other.getByRole('listitem')).toHaveCount(0);
   await otherContext.close();
   await strangerContext.close();
+});
+
+test('une app trop ancienne garde sa file, et l’envoie une fois rechargée à jour', async ({
+  page,
+  context,
+  browser,
+  baseURL,
+  signIn,
+}) => {
+  const user = await signIn(context);
+  // Le serveur parle la même version que l'app : ses réponses sont remplacées.
+  for (const url of ['**/api/sync/push', '**/api/sync/pull']) {
+    await context.route(url, (route) => route.fulfill({ status: 426 }));
+  }
+  await page.goto('/');
+  const status = page.getByRole('banner').getByRole('status');
+  await expect(status).toHaveText('Mise à jour nécessaire');
+  await createList(page, 'Courses');
+  // Rechargée sans mise à jour, elle tente l'envoi, et le serveur le refuse encore.
+  const refused = page.waitForResponse('**/api/sync/push');
+  await page.reload();
+  expect((await refused).status()).toBe(426);
+  await expect(status).toHaveText('Mise à jour nécessaire · 1 modification en attente');
+  expect(await readTable(page, 'outbox')).toHaveLength(1);
+
+  await context.unrouteAll();
+  await page.reload();
+
+  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+  await expect(status).toHaveText('À jour');
+  const otherContext = await browser.newContext({ baseURL: baseURL ?? '' });
+  await signIn(otherContext, user);
+  const other = await otherContext.newPage();
+  await other.goto('/');
+  await expect(listRow(other, 'Courses')).toBeVisible();
+  await otherContext.close();
 });
 
 test('une modification refusée s’affiche sur les deux pages, jusqu’à « J’ai compris »', async ({
