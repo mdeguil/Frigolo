@@ -1,6 +1,6 @@
 # 0005. Serveur Node, PostgreSQL et synchro maison
 
-- Statut : accepté, à confirmer sur iPhone
+- Statut : accepté, connexion confirmée sur iPhone
 - Date : 2026-12-28
 - Remplace : l'ADR 0002, et la partie back de l'ADR 0004
 
@@ -47,10 +47,11 @@ pour des besoins que Dexie couvre.
 
 ## Test sur iPhone
 
-La connexion Google depuis une app installée doit être vérifiée avant le lot 2, avec
-[ce protocole](../google-login.md#5-essayer-sur-un-iphone). En cas d'échec, on se replie sur un code
-reçu par email.
+La connexion Google depuis une app installée devait être vérifiée avant le lot 2, avec
+[ce protocole](../google-login.md#5-essayer-sur-un-iphone). En cas d'échec, on se serait replié sur un
+code reçu par email.
 
-- Date de l'essai : à remplir
-- Version d'iOS : à remplir
-- Résultat : à remplir
+- Date de l'essai : 2026-12-29
+- Version d'iOS : non relevée
+- Résultat : réussi. La connexion revient dans l'app installée. La session survit à la fermeture, l'app
+  s'ouvre en mode avion, une connexion annulée peut être relancée et l'en-tête reste visible en paysage.
