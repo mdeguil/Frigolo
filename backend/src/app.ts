@@ -4,7 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import type { Database } from './db/client.ts';
 import type { Auth } from './features/auth/index.ts';
 import { serveApp } from './static.ts';
-import { syncRoutes } from './sync/index.ts';
+import { type Hub, syncRoutes } from './sync/index.ts';
 
 const MAX_BODY_SIZE = 64 * 1024;
 /** Un envoi de la synchro porte jusqu'à 100 entrées. */
@@ -22,11 +22,13 @@ interface AppOptions {
   auth: Auth;
   /** Seule origine dont la synchro accepte les messages. */
   appUrl: string;
+  /** Prévient les appareils ouverts. */
+  hub: Hub;
   /** Dossier de l'app construite. Sans lui, le serveur ne sert que l'API. */
   appRoot?: string;
 }
 
-export function createApp({ db, auth, appUrl, appRoot }: AppOptions): Hono {
+export function createApp({ db, auth, appUrl, hub, appRoot }: AppOptions): Hono {
   const app = new Hono();
 
   // Avant les routes : sans limite, une seule requête anonyme peut remplir la mémoire et le journal.
@@ -47,7 +49,7 @@ export function createApp({ db, auth, appUrl, appRoot }: AppOptions): Hono {
 
   app.on(['GET', 'POST'], '/api/auth/*', (context) => auth.handler(context.req.raw));
 
-  app.route('/api/sync', syncRoutes({ db, auth, appUrl }));
+  app.route('/api/sync', syncRoutes({ db, auth, appUrl, hub }));
 
   app.all('/api/*', (context) => context.json({ error: 'not-found' }, 404));
 

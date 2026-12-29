@@ -14,12 +14,18 @@ import { createApp } from '../app.ts';
 import { createDatabase } from '../db/client.ts';
 import { createAuth } from '../features/auth/index.ts';
 import { lists } from '../features/lists/index.ts';
+import { createHub } from './hub.ts';
 import { syncClients } from './schema.ts';
 
 const database = createDatabase(testDatabaseUrl);
 const { db } = database;
 const testAuth = createTestAuth(db);
-const app = createApp({ db, auth: createAuth(testAuthConfig, db), appUrl: testAppUrl });
+const app = createApp({
+  db,
+  auth: createAuth(testAuthConfig, db),
+  appUrl: testAppUrl,
+  hub: createHub(),
+});
 
 let ana: Awaited<ReturnType<typeof createSignedInUser>>;
 let ben: Awaited<ReturnType<typeof createSignedInUser>>;

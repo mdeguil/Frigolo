@@ -63,6 +63,7 @@ backend/
   migrations/             généré par drizzle-kit, dans l'ordre chronologique
   src/
     server.ts             démarrage : configuration, migrations, écoute
+    shutdown.ts           arrêt, même avec des connexions ouvertes
     dev.ts                démarrage en développement, qui lit backend/.env
     config.ts             lit et vérifie les variables d'environnement
     app.ts                assemble les routes
@@ -70,7 +71,7 @@ backend/
     db/                   connexion à PostgreSQL et migrations
     features/auth/        tables et réglages de Better Auth
     features/lists/       tables, droits et règles d'écriture des listes
-    sync/                 routes push et pull
+    sync/                 routes push, pull et events ; appareils ouverts (hub.ts)
   scripts/                préparation de `npm run dev` : backend/.env, puis la base
   test/                   préparation des bases de test
 ```
@@ -81,14 +82,24 @@ backend/
 | `/api/auth/*` | Better Auth : connexion Google, session, déconnexion, suppression du compte |
 | `/api/sync/push` | applique les modifications d'un appareil |
 | `/api/sync/pull` | rend ce qui manque à un appareil |
+| `/api/sync/events` | annonce en direct les listes changées |
 | autre `/api/*` | 404 |
 | le reste | l'app construite (`frontend/dist`), si elle existe |
 
 Une requête de plus de 64 Ko vers `/api/` est refusée avec un statut 413, avant toute route. La limite
 est de 256 Ko pour `/api/sync/`.
 
-Les deux routes de synchro demandent une session, l'en-tête `Origin` de l'app et un message au format de
-`shared/`, pour le compte de la session. L'app n'appelle pas encore ces routes.
+Les routes `push` et `pull` demandent une session, l'en-tête `Origin` de l'app et un message au format de
+`shared/`, pour le compte de la session. L'app n'appelle pas encore les routes de synchro.
+
+`events` ne demande qu'une session. C'est un flux SSE (`text/event-stream`) : après chaque envoi validé,
+les appareils ouverts des membres reçoivent `event: list` avec l'identifiant et la version de la liste,
+sans nom ni contenu. Un commentaire part toutes les 25 secondes. Le serveur ferme le flux après
+15 minutes : le navigateur se reconnecte, et la session est revérifiée. Les appareils ouverts sont
+retenus en mémoire : un seul processus du serveur peut les prévenir.
+
+À l'arrêt (`Ctrl+C` ou `SIGTERM`), le serveur ferme ces flux, attend la fin des requêtes en cours et
+coupe après 5 secondes les connexions qui restent.
 
 En développement, Vite sert l'app sur le port 5173 et transmet `/api/` au serveur, port 3000. En
 production, le serveur sert les deux : une seule adresse, donc pas de réglage CORS.

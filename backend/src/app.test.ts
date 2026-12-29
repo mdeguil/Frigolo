@@ -8,6 +8,7 @@ import { testDatabaseUrl } from '../test/global-setup.ts';
 import { createApp } from './app.ts';
 import { createDatabase } from './db/client.ts';
 import { createAuth } from './features/auth/index.ts';
+import { createHub } from './sync/index.ts';
 
 const online = createDatabase(testDatabaseUrl);
 const offline = createDatabase('postgres://postgres@127.0.0.1:1/absente');
@@ -21,11 +22,13 @@ const app = createApp({
   db: online.db,
   auth: createAuth(config, online.db),
   appUrl: config.appUrl,
+  hub: createHub(),
 });
 const offlineApp = createApp({
   db: offline.db,
   auth: createAuth(config, offline.db),
   appUrl: config.appUrl,
+  hub: createHub(),
 });
 
 afterAll(async () => {
@@ -129,6 +132,7 @@ describe('createApp', () => {
       auth: createAuth(config, online.db),
       appUrl: config.appUrl,
       appRoot,
+      hub: createHub(),
     });
 
     const page = await served.request('/account');

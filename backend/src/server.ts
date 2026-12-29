@@ -6,6 +6,8 @@ import { readConfig } from './config.ts';
 import { createDatabase } from './db/client.ts';
 import { migrateDatabase } from './db/migrate.ts';
 import { createAuth } from './features/auth/index.ts';
+import { stopServer } from './shutdown.ts';
+import { createHub } from './sync/index.ts';
 
 const config = readConfig(process.env);
 const { db, close } = createDatabase(config.databaseUrl);
@@ -16,10 +18,12 @@ await migrateDatabase(db);
 const appRoot = fileURLToPath(new URL('../../frontend/dist', import.meta.url));
 const isBuilt = existsSync(appRoot);
 if (!isBuilt) console.log("L'app n'est pas construite : seule l'API est servie.");
+const hub = createHub();
 const app = createApp({
   db,
   auth: createAuth(config, db),
   appUrl: config.appUrl,
+  hub,
   ...(isBuilt && { appRoot }),
 });
 
@@ -32,7 +36,7 @@ let isStopping = false;
 function stop(): void {
   if (isStopping) return;
   isStopping = true;
-  server.close(() => close());
+  stopServer(server, hub, () => close());
 }
 process.on('SIGTERM', stop);
 process.on('SIGINT', stop);
