@@ -11,8 +11,13 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const error = searchParams.get('error');
 
+  // `switching` : l'accueil demande quoi faire des modifications en attente.
+  const isConnected =
+    account.status === 'switching' ||
+    (account.status === 'signed-in' && account.session === 'active');
+
   // Après une connexion annulée, on reste ici pour l'expliquer.
-  if (account.status === 'signed-in' && account.session === 'active' && error === null) {
+  if (isConnected && error === null) {
     return <Navigate to="/" replace />;
   }
 
@@ -30,7 +35,9 @@ export function LoginPage() {
             : "La connexion avec Google n'a pas abouti. Réessaie."}
         </p>
       )}
-      {account.status === 'signed-in' && <TextLink to="/">Retour à l'accueil</TextLink>}
+      {(isConnected || account.status === 'signed-in') && (
+        <TextLink to="/">Retour à l'accueil</TextLink>
+      )}
     </main>
   );
 }

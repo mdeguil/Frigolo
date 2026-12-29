@@ -159,8 +159,10 @@ Une suppression est une modification de `deleted_at`. L'écran se met à jour to
 
 ### Envoyer : `POST /api/sync/push`
 
-L'appareil envoie son `clientId` (un UUID par base locale) et ses entrées dans l'ordre, par lots de 100 au
-plus. Le serveur traite le lot dans une transaction :
+L'appareil envoie ses entrées dans l'ordre, par lots de 100 au plus. Chaque lot porte un `clientId`, un UUID
+tiré à chaque ouverture de la base locale et gardé avec chaque entrée : si la base revient en arrière après une
+coupure de courant, une nouvelle modification n'est jamais prise pour une ancienne. Le serveur traite le lot
+dans une transaction :
 
 1. il verrouille la ligne `sync_clients` de l'appareil, et ignore toute entrée dont `seq` est déjà
    traité. Un envoi répété après une coupure n'est donc jamais appliqué deux fois ;
@@ -329,6 +331,11 @@ Une PR par lot, chacune utilisable et testée :
 - **Hébergement :** à choisir avant la mise en ligne, sans bloquer le développement. Il faut un serveur
   Node allumé en permanence, car les annonces SSE gardent une connexion ouverte, un PostgreSQL, HTTPS et
   des sauvegardes quotidiennes.
+- **Avant les articles (lot 3) :** des articles ajoutés hors ligne à une liste supprimée ailleurs sont
+  aujourd'hui acceptés sans effet et sans message. Pour un renommage, c'est acceptable ; pour dix articles,
+  il faut le dire à la personne.
+- **Avant le partage (étape 2) :** un refus reçu pendant le dernier envoi avant une déconnexion part sans
+  avoir été lu. Il faudra le montrer avant d'effacer la base.
 
 ## Laissé à la réalisation
 

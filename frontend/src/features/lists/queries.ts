@@ -1,0 +1,27 @@
+import { getLocalDatabase } from '@/data/local-database';
+
+export interface ListItem {
+  id: string;
+  name: string;
+  /** Une modification de cette liste attend encore d'être envoyée. */
+  pending: boolean;
+}
+
+/** `received` : l'appareil a déjà reçu les listes du serveur au moins une fois. */
+export function getLists(): Promise<{ lists: ListItem[]; received: boolean }> {
+  const db = getLocalDatabase();
+
+  return db.transaction('r', db.lists, db.outbox, db.device, async () => {
+    const records = await db.lists.toArray();
+    const pending = new Set((await db.outbox.toArray()).map(({ rowId }) => rowId));
+    const device = await db.device.get('device');
+
+    const lists = records
+      .filter(({ deletedAt }) => deletedAt === null)
+      // L'identifiant départage deux listes de même date, pour un ordre stable.
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+      .map(({ id, name }) => ({ id, name, pending: pending.has(id) }));
+
+    return { lists, received: Boolean(device?.pulledAt) };
+  });
+}

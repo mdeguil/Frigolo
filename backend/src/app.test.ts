@@ -8,6 +8,7 @@ import { testDatabaseUrl } from '../test/global-setup.ts';
 import { createApp } from './app.ts';
 import { createDatabase } from './db/client.ts';
 import { createAuth } from './features/auth/index.ts';
+import { createHub } from './sync/index.ts';
 
 const online = createDatabase(testDatabaseUrl);
 const offline = createDatabase('postgres://postgres@127.0.0.1:1/absente');
@@ -17,8 +18,18 @@ const config = {
   googleClientId: 'identifiant',
   googleClientSecret: 'secret',
 };
-const app = createApp({ db: online.db, auth: createAuth(config, online.db) });
-const offlineApp = createApp({ db: offline.db, auth: createAuth(config, offline.db) });
+const app = createApp({
+  db: online.db,
+  auth: createAuth(config, online.db),
+  appUrl: config.appUrl,
+  hub: createHub(),
+});
+const offlineApp = createApp({
+  db: offline.db,
+  auth: createAuth(config, offline.db),
+  appUrl: config.appUrl,
+  hub: createHub(),
+});
 
 afterAll(async () => {
   await Promise.all([online.close(), offline.close()]);
@@ -116,7 +127,13 @@ describe('createApp', () => {
   test("avec l'app construite, sert l'app et garde l'API", async () => {
     const appRoot = await mkdtemp(join(tmpdir(), 'frigolo-app-'));
     await writeFile(join(appRoot, 'index.html'), '<title>Frigolo</title>');
-    const served = createApp({ db: online.db, auth: createAuth(config, online.db), appRoot });
+    const served = createApp({
+      db: online.db,
+      auth: createAuth(config, online.db),
+      appUrl: config.appUrl,
+      appRoot,
+      hub: createHub(),
+    });
 
     const page = await served.request('/account');
     expect(await page.text()).toBe('<title>Frigolo</title>');

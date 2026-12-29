@@ -9,12 +9,12 @@
           "level": "error",
           "options": {
             "paths": {
-              "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-              "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+              "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data.",
+              "dexie": "À importer seulement dans src/data. Ailleurs, passer par @/data."
             },
             "patterns": [
               {
-                "group": ["@powersync/web/**", "better-auth/**"],
+                "group": ["better-auth/**", "dexie/**"],
                 "message": "À importer seulement dans src/data."
               },
               {
@@ -41,12 +41,12 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data.",
+                  "dexie": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "better-auth/**"],
+                    "group": ["better-auth/**", "dexie/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -81,12 +81,12 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data.",
+                  "dexie": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "better-auth/**"],
+                    "group": ["better-auth/**", "dexie/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -121,12 +121,12 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data.",
+                  "dexie": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "better-auth/**"],
+                    "group": ["better-auth/**", "dexie/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -198,12 +198,12 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data.",
+                  "dexie": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "better-auth/**"],
+                    "group": ["better-auth/**", "dexie/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {
@@ -243,12 +243,12 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "@powersync/web": "À importer seulement dans src/data. Ailleurs, passer par @/data ou @powersync/react.",
-                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data."
+                  "better-auth": "À importer seulement dans src/data. Ailleurs, passer par @/data.",
+                  "dexie": "À importer seulement dans src/data. Ailleurs, passer par @/data."
                 },
                 "patterns": [
                   {
-                    "group": ["@powersync/web/**", "better-auth/**"],
+                    "group": ["better-auth/**", "dexie/**"],
                     "message": "À importer seulement dans src/data."
                   },
                   {

@@ -69,7 +69,11 @@ export function DeleteAccount({ accountId }: DeleteAccountProps) {
         </>
       ) : (
         <>
-          <p>Ton compte et toutes tes listes seront effacés définitivement.</p>
+          <p>
+            Ton compte et toutes tes listes seront effacés définitivement, du serveur et de cet
+            appareil. Un autre appareil où tu es connecté garde sa copie jusqu'à la prochaine
+            connexion.
+          </p>
           <Button variant="danger" disabled={step === 'deleting'} onClick={handleConfirm}>
             Supprimer définitivement
           </Button>

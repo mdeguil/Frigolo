@@ -26,27 +26,30 @@ Tu relis les changements de données de Frigolo. Tu ne modifies rien : Bash sert
   permise.
 - **Données laissées sur l'appareil** : ce qu'un compte y a enregistré reste lisible après une
   déconnexion, une suppression ou un changement de compte.
-- **Schéma sans migration** : un `schema.ts` de `backend/src/features/` modifié sans la migration
-  générée qui va avec, ou l'inverse.
+- **Schéma sans migration** : un `schema.ts` de `backend/src/features/`, ou `backend/src/sync/schema.ts`,
+  modifié sans la migration générée qui va avec, ou l'inverse.
 - **Écriture qui contourne la base locale** : appel réseau depuis une feature, hors des exceptions
   listées dans `CLAUDE.md`.
 - **Perte de modification en cas de conflit** : envoi de la ligne entière au lieu des champs
   changés, suppression physique, identifiant généré par le serveur (hors tables des comptes, gérées
   par Better Auth).
 - **Migration déjà fusionnée modifiée** au lieu d'une nouvelle migration.
+- **Droits de la synchro** : droits non vérifiés à un `push`, un `pull` ou une annonce ; une annonce qui
+  porte autre chose que l'identifiant et la version.
+- **Mauvais compte** : un envoi ou une demande qui ne dit pas à quel compte il appartient, ou un serveur qui
+  ne le compare pas à la session. Les onglets partagent la session.
+- **Envoi mal compté** : répété et appliqué deux fois, ou deux envois simultanés qui en perdent un ; une
+  entrée de la file sans le `clientId` de l'ouverture de base qui l'a créée, ou un envoi qui en mêle deux.
+- **Écritures croisées** : ligne et file écrites hors d'une même transaction ; file comptée puis base effacée
+  sans le verrou que prennent les écritures ; cycle lancé sans `navigator.locks`.
+- **Réception qui écrase** les modifications encore en attente.
+- **Refus perdu** : refus du serveur non montré à l'utilisateur, ou oublié quand la réponse se perd.
+- **Ajout incomplet** : champ ou table ajouté à un endroit et oublié à un autre (table et migration,
+  déclaration à `sync`, format dans `shared/`, schéma Dexie).
+- **Protocole** : règle de validation durcie ou message changé sans augmenter `SYNC_PROTOCOL`, ou version
+  du schéma Dexie déjà fusionnée modifiée.
 
-### À partir de la synchro (lot 2, prévu par la conception, pas encore écrit)
-
-Ne les vérifie que si le diff contient de la synchro. Référence :
-`docs/superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md`.
-
-- Droits non vérifiés à un `push`, un `pull` ou une annonce.
-- Envoi répété appliqué deux fois, ou deux envois simultanés qui en perdent un.
-- Ligne et file d'attente écrites hors d'une même transaction.
-- `pull` qui écrase les modifications encore en attente.
-- Refus du serveur qui n'est pas montré à l'utilisateur.
-- Champ ou table ajouté à un endroit et oublié à un autre : table et migration, déclaration à `sync`,
-  format dans `shared/`, schéma Dexie.
+Le trajet, les messages et les refus sont décrits dans `docs/architecture.md`.
 
 ## Réponse
 

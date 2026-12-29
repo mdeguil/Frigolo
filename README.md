@@ -3,13 +3,15 @@
 Listes de courses partagées, installables sur le téléphone et utilisables hors ligne. Web uniquement :
 pas d'App Store ni de Play Store.
 
-On peut pour l'instant se connecter avec Google et gérer son compte. Les listes n'existent pas encore :
-la page d'accueil est provisoire, comme les couleurs et l'icône.
+On peut pour l'instant se connecter avec Google, gérer son compte, et créer, renommer et supprimer ses
+listes, avec ou sans réseau : elles se synchronisent entre les appareils. Une liste ne contient pas encore
+d'articles et ne se partage pas. Les couleurs et l'icône sont provisoires.
 
 ## Organisation
 
 - `frontend/` : l'app React, rangée par feature
 - `backend/` : le serveur Node et sa base PostgreSQL
+- `shared/` : le format des messages échangés entre les deux
 
 Toutes les commandes se lancent à la racine.
 

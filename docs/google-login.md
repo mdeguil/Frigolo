@@ -82,8 +82,9 @@ Il faut d'abord Docker lancé et le projet installé : voir les
 
 ## 5. Essayer sur un iPhone
 
-Cet essai est à faire avant de commencer la synchro. Google exige une adresse en HTTPS (sauf pour
-`localhost`) : un tunnel Cloudflare temporaire en donne une vers ton PC, sans compte.
+Cet essai a réussi avant la synchro (résultat dans
+[l'ADR 0005](adr/0005-serveur-node-et-synchro-maison.md)). Refais-le si la connexion change. Google
+exige une adresse en HTTPS (sauf pour `localhost`) : un tunnel Cloudflare temporaire en donne une vers ton PC, sans compte.
 
 ### Préparer
 
@@ -121,14 +122,13 @@ l'app.
 - [ ] Passer en mode avion, fermer, rouvrir. **Attendu :** l'app s'ouvre.
 - [ ] Remettre le réseau, se déconnecter, lancer la connexion, puis fermer la page de Google sans aller
   au bout. **Attendu :** l'app installée reste utilisable, on peut relancer la connexion.
-- [ ] Une fois connecté, tourner le téléphone en paysage. **Attendu :** l'en-tête (« Accueil », « Mon
+- [ ] Une fois connecté, tourner le téléphone en paysage. **Attendu :** l'en-tête (« Mes listes », « Mon
   compte ») n'est pas caché par l'encoche.
 - [ ] Noter la version d'iOS et le résultat dans
   [l'ADR 0005](adr/0005-serveur-node-et-synchro-maison.md).
 
-**Si le retour se fait dans Safari ou si la session est perdue :** ne commence pas la synchro (lot 2).
-Il faudra remplacer Google par un code reçu par email (plugin `email-otp` de Better Auth), après avoir
-choisi le service d'envoi.
+**Si le retour se fait dans Safari ou si la session est perdue :** il faudra remplacer Google par un code
+reçu par email (plugin `email-otp` de Better Auth), après avoir choisi le service d'envoi.
 
 ### Après l'essai
 
@@ -136,5 +136,6 @@ Arrête le tunnel et le serveur, puis **remets `APP_URL=http://localhost:5173`**
 Sinon, la connexion ne marche plus sur ton PC. Retire aussi de ton client Google l'adresse de retour du
 tunnel : cette adresse ne t'appartient plus.
 
-Pour plus tard : ce tunnel gratuit ne laisse pas passer les flux SSE, prévus pour la synchro. Il faudra
-un autre moyen pour l'essayer sur iPhone.
+Ce tunnel gratuit ne laisse pas passer les flux SSE : les changements d'un autre appareil n'arrivent pas en
+direct, mais à la réouverture de l'app ou au bout de 5 minutes. Pour essayer le direct sur iPhone, il faudra
+un autre moyen.

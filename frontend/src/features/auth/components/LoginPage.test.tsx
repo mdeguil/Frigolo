@@ -13,6 +13,8 @@ vi.mock('@/data/account', () => ({
 
 const account = { id: '1', name: 'Ana Exemple', email: 'ana@example.com' };
 const signedOut = { status: 'signed-out' } as const;
+const signedIn = (session: 'unknown' | 'active' | 'expired') =>
+  ({ status: 'signed-in', account, session, databaseKey: 1 }) as const;
 
 beforeEach(() => {
   vi.mocked(getAccountState).mockReturnValue(signedOut);
@@ -41,7 +43,7 @@ test('lance la connexion et désactive le bouton', async () => {
 
   await userEvent.click(button());
 
-  expect(signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/');
+  expect(signInWithGoogle).toHaveBeenCalledExactlyOnceWith('/', undefined);
   expect(button().disabled).toBe(true);
 });
 
@@ -105,7 +107,7 @@ test.each([
   ['access_denied', 'Connexion annulée.'],
   ['state_mismatch', "La connexion avec Google n'a pas abouti. Réessaie."],
 ])('garde le message %s et une issue avec un compte actif', (error, message) => {
-  vi.mocked(getAccountState).mockReturnValue({ status: 'signed-in', account, session: 'active' });
+  vi.mocked(getAccountState).mockReturnValue(signedIn('active'));
   renderAt(`/login?error=${error}`);
 
   expect(screen.getByRole('alert').textContent).toBe(message);
@@ -113,7 +115,7 @@ test.each([
 });
 
 test('propose de revenir à l’accueil quand la session a expiré', () => {
-  vi.mocked(getAccountState).mockReturnValue({ status: 'signed-in', account, session: 'expired' });
+  vi.mocked(getAccountState).mockReturnValue(signedIn('expired'));
   renderAt('/login?error=access_denied');
 
   expect(homeLink()).toBeTruthy();
@@ -126,14 +128,36 @@ test('ne propose pas l’accueil sans compte', () => {
 });
 
 test('renvoie vers l’accueil quand le compte est actif', () => {
-  vi.mocked(getAccountState).mockReturnValue({ status: 'signed-in', account, session: 'active' });
+  vi.mocked(getAccountState).mockReturnValue(signedIn('active'));
   renderAt('/login');
 
   expect(screen.getByText('Accueil protégé')).toBeTruthy();
 });
 
+const switching = {
+  status: 'switching',
+  account,
+  next: { id: '2', name: 'Ben Exemple', email: 'ben@example.com' },
+  pendingCount: 2,
+} as const;
+
+test('renvoie vers le choix du compte quand des modifications attendent', () => {
+  vi.mocked(getAccountState).mockReturnValue(switching);
+  renderAt('/login');
+
+  expect(screen.getByText('Accueil protégé')).toBeTruthy();
+});
+
+test('garde une issue vers le choix du compte après une connexion annulée', () => {
+  vi.mocked(getAccountState).mockReturnValue(switching);
+  renderAt('/login?error=access_denied');
+
+  expect(screen.getByRole('alert').textContent).toBe('Connexion annulée.');
+  expect(homeLink()).toBeTruthy();
+});
+
 test.each(['unknown', 'expired'] as const)('reste affichée avec une session %s', (session) => {
-  vi.mocked(getAccountState).mockReturnValue({ status: 'signed-in', account, session });
+  vi.mocked(getAccountState).mockReturnValue(signedIn(session));
   renderAt('/login');
 
   expect(button()).toBeTruthy();

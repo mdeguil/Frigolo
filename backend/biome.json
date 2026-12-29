@@ -38,6 +38,10 @@
                     "message": "Une feature voisine s'importe par son index.ts."
                   },
                   {
+                    "group": ["**/sync/**"],
+                    "message": "Une feature n'importe pas sync : la dépendance va dans l'autre sens."
+                  },
+                  {
                     "group": ["**/app.ts", "**/server.ts"],
                     "message": "Une feature n'importe ni app ni server : la dépendance va dans l'autre sens."
                   }

@@ -26,13 +26,18 @@ export async function accountExists(email: string): Promise<boolean> {
   return (await runSessionScript<{ exists: boolean }>('find', email)).exists;
 }
 
-export const test = base.extend<{ signIn: (context: BrowserContext) => Promise<SignedInUser> }>({
+/** Avec `user`, ouvre une autre session de ce compte, comme sur un second appareil. */
+type SignIn = (context: BrowserContext, user?: SignedInUser) => Promise<SignedInUser>;
+
+export const test = base.extend<{ signIn: SignIn }>({
   // Playwright exige ce motif, et Biome le refuse vide : `browserName` n'est pas utilisé.
   signIn: async ({ browserName: _ }, provide) => {
-    await provide(async (context) => {
-      const { user, cookies } = await runSessionScript<{ user: SignedInUser; cookies: Cookie[] }>();
-      await context.addCookies(cookies);
-      return user;
+    await provide(async (context, user) => {
+      const session = await runSessionScript<{ user: SignedInUser; cookies: Cookie[] }>(
+        ...(user ? ['session', user.email] : []),
+      );
+      await context.addCookies(session.cookies);
+      return session.user;
     });
   },
 });

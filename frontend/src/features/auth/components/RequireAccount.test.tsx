@@ -10,9 +10,12 @@ vi.mock('@/data/account', () => ({
   getAccountState: vi.fn(),
   subscribeToAccount: vi.fn(),
   signInWithGoogle: vi.fn(),
+  confirmAccountSwitch: vi.fn(),
 }));
 
 const account = { id: '1', name: 'Ana Exemple', email: 'ana@example.com' };
+const databaseKey = 1;
+const ben = { id: '2', name: 'Ben Exemple', email: 'ben@example.com' };
 let state: AccountState;
 const listeners = new Set<() => void>();
 
@@ -23,6 +26,13 @@ beforeEach(() => {
     return () => listeners.delete(listener);
   });
 });
+
+function changeState(next: AccountState) {
+  act(() => {
+    state = next;
+    for (const listener of listeners) listener();
+  });
+}
 
 const mounted = vi.fn();
 function Screen() {
@@ -70,7 +80,7 @@ test('renvoie vers la connexion sans compte', () => {
 });
 
 test.each(['unknown', 'active'] as const)('affiche l’écran sans bandeau (%s)', (session) => {
-  state = { status: 'signed-in', account, session };
+  state = { status: 'signed-in', account, session, databaseKey };
   renderRoutes();
 
   expect(screen.getByText('Écran protégé')).toBeTruthy();
@@ -78,7 +88,7 @@ test.each(['unknown', 'active'] as const)('affiche l’écran sans bandeau (%s)'
 });
 
 test('affiche l’écran et le bandeau quand la session a expiré', () => {
-  state = { status: 'signed-in', account, session: 'expired' };
+  state = { status: 'signed-in', account, session: 'expired', databaseKey };
   renderRoutes();
 
   expect(screen.getByText('Écran protégé')).toBeTruthy();
@@ -88,16 +98,39 @@ test('affiche l’écran et le bandeau quand la session a expiré', () => {
 
 test('garde l’écran monté quand l’état de la session change', () => {
   mounted.mockClear();
-  state = { status: 'signed-in', account, session: 'unknown' };
+  state = { status: 'signed-in', account, session: 'unknown', databaseKey };
   renderRoutes();
 
   for (const session of ['active', 'expired'] as const) {
-    act(() => {
-      state = { status: 'signed-in', account, session };
-      for (const listener of listeners) listener();
-    });
+    changeState({ status: 'signed-in', account, session, databaseKey });
   }
 
   expect(screen.getByText(banner)).toBeTruthy();
   expect(mounted).toHaveBeenCalledOnce();
+});
+
+test.each([
+  { change: 'le compte change', next: ben, nextKey: databaseKey },
+  { change: 'la base du même compte est rouverte', next: account, nextKey: databaseKey + 1 },
+])('remonte l’écran quand $change', ({ next, nextKey }) => {
+  mounted.mockClear();
+  state = { status: 'signed-in', account, session: 'active', databaseKey };
+  renderRoutes();
+
+  changeState({ status: 'signed-in', account: next, session: 'active', databaseKey: nextKey });
+
+  expect(mounted).toHaveBeenCalledTimes(2);
+});
+
+test('demande quoi faire des modifications avant de changer de compte', () => {
+  state = { status: 'signed-in', account, session: 'unknown', databaseKey };
+  renderRoutes();
+
+  changeState({ status: 'switching', account, next: ben, pendingCount: 2 });
+
+  expect(screen.getByRole('alert').textContent).toBe(
+    "2 modifications d'Ana Exemple n'ont pas été envoyées.",
+  );
+  expect(screen.getByRole('button', { name: /continuer avec Ben Exemple/ })).toBeTruthy();
+  expect(screen.queryByText('Écran protégé')).toBeNull();
 });
