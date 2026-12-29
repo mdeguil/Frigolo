@@ -83,8 +83,8 @@ Il faut d'abord Docker lancé et le projet installé : voir les
 ## 5. Essayer sur un iPhone
 
 Cet essai a réussi avant la synchro (résultat dans
-[l'ADR 0005](adr/0005-serveur-node-et-synchro-maison.md)). Refais-le si la connexion change. Google exige une adresse en HTTPS (sauf pour
-`localhost`) : un tunnel Cloudflare temporaire en donne une vers ton PC, sans compte.
+[l'ADR 0005](adr/0005-serveur-node-et-synchro-maison.md)). Refais-le si la connexion change. Google
+exige une adresse en HTTPS (sauf pour `localhost`) : un tunnel Cloudflare temporaire en donne une vers ton PC, sans compte.
 
 ### Préparer
 
@@ -127,8 +127,8 @@ l'app.
 - [ ] Noter la version d'iOS et le résultat dans
   [l'ADR 0005](adr/0005-serveur-node-et-synchro-maison.md).
 
-**Si le retour se fait dans Safari ou si la session est perdue :** il faudra remplacer Google par un code reçu par email (plugin `email-otp` de Better Auth), après avoir
-choisi le service d'envoi.
+**Si le retour se fait dans Safari ou si la session est perdue :** il faudra remplacer Google par un code
+reçu par email (plugin `email-otp` de Better Auth), après avoir choisi le service d'envoi.
 
 ### Après l'essai
 
