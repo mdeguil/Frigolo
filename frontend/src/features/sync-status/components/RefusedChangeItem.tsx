@@ -5,18 +5,29 @@ import { dismissRefusedChange } from '../mutations';
 
 interface RefusedChangeItemProps {
   change: { id: number; label: string; reason: RefusalReason };
+  canDismiss: () => boolean;
+  /** Le message quitte la page. */
+  onLeft: () => void;
   onEmptied: () => void;
 }
 
-export function RefusedChangeItem({ change, onEmptied }: RefusedChangeItemProps) {
+export function RefusedChangeItem({
+  change,
+  canDismiss,
+  onLeft,
+  onEmptied,
+}: RefusedChangeItemProps) {
   const item = useRef<HTMLLIElement>(null);
   const emptied = useRef(onEmptied);
   emptied.current = onEmptied;
+  const left = useRef(onLeft);
+  left.current = onLeft;
 
   // Le message qui part avec le focus le passe à son voisin. Lu avant qu'il quitte la page.
   useLayoutEffect(() => {
     const element = item.current;
     return () => {
+      left.current();
       if (!element?.contains(document.activeElement)) return;
       const neighbour = element.nextElementSibling ?? element.previousElementSibling;
       const button = neighbour?.querySelector('button');
@@ -26,6 +37,7 @@ export function RefusedChangeItem({ change, onEmptied }: RefusedChangeItemProps)
   }, []);
 
   async function handleDismiss() {
+    if (!canDismiss()) return;
     // En cas d'échec, le message reste : on peut réessayer.
     await dismissRefusedChange(change.id).catch(() => {});
   }

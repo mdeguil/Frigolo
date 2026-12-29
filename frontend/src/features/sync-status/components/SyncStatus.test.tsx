@@ -62,6 +62,25 @@ test('montre l’état tout de suite, puis seulement un nouvel état qui dure', 
   });
 });
 
+test('un nombre qui change sans cesse finit par s’afficher, puis se suit', async () => {
+  const change = await show({ link: 'idle', pending: 0 });
+
+  // Une écriture toutes les 400 ms : le texte n'est jamais le même pendant 1 s.
+  for (let pending = 1; pending <= 4; pending += 1) {
+    await change({ link: 'idle', pending });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
+  }
+  expect(text()).toBe('4 modifications en attente');
+
+  await change({ link: 'idle', pending: 5 });
+  expect(text()).toBe('5 modifications en attente');
+
+  // Tout est parti : « À jour » attend sa seconde, comme tout nouvel état.
+  await change({ link: 'idle', pending: 0 });
+  expect(text()).toBe('5 modifications en attente');
+  await waitFor(() => expect(text()).toBe('À jour'), { timeout: 2_000 });
+});
+
 test('quand la base ne se lit pas, ne dit rien', async () => {
   await show('unreadable');
 

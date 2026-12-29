@@ -145,6 +145,8 @@ const stream = () => FakeEventSource.opened.at(-1) ?? expect.fail('Aucun flux ou
 
 const comeOnline = () => window.dispatchEvent(new Event('online'));
 
+const goOffline = () => window.dispatchEvent(new Event('offline'));
+
 function show(state: DocumentVisibilityState) {
   visibility = state;
   document.dispatchEvent(new Event('visibilitychange'));
@@ -191,6 +193,7 @@ describe('ce qui lance un cycle', () => {
 
   test.each([
     { trigger: 'le retour du réseau', act: comeOnline, routes: ['pull'] },
+    { trigger: 'la perte du réseau, pour le dire', act: goOffline, routes: ['pull'] },
     { trigger: 'le retour au premier plan', act: () => show('visible'), routes: ['pull'] },
     { trigger: 'une écriture', act: (app: App) => app.create(), routes: ['push', 'pull'] },
     { trigger: 'l’ouverture du flux', act: () => stream().open(), routes: ['pull'] },
@@ -752,6 +755,7 @@ describe('après un échec', () => {
 
     stop();
     comeOnline();
+    goOffline();
     show('visible');
     await settled();
     expect(update).toHaveBeenCalledTimes(3);

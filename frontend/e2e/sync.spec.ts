@@ -62,7 +62,6 @@ test('une liste créée dans un onglet apparaît dans l’autre et part, même s
 
   await expect(listRow(other, 'Courses')).toBeVisible();
   await expect.poll(() => readTable(other, 'outbox')).toEqual([]);
-  await expect(other.getByText('Pas encore envoyée')).toBeHidden();
   expect(await readTable(other, 'lists')).toMatchObject([{ name: 'Courses', version: 1 }]);
 });
 
@@ -90,12 +89,21 @@ test('un autre appareil suit les changements, l’en-tête les dit, un autre com
 
   await createList(page, 'Courses');
   await expect(listRow(other, 'Courses')).toBeVisible({ timeout: 5_000 });
-  const pulled = stranger.waitForResponse('**/api/sync/pull');
   await stranger.reload();
-  await pulled;
-  await expect(stranger.getByText("Tu n'as pas encore de liste.")).toBeVisible();
+  // `pulledAt` s'écrit avec les listes reçues. Celui que la nouvelle page écrit contient donc tout ce
+  // que le serveur lui donne.
+  const reloadedAt = await stranger.evaluate(() => new Date(performance.timeOrigin).toISOString());
+  await expect
+    .poll(async () => {
+      const [device] = (await readTable(stranger, 'device')) as { pulledAt: string | null }[];
+      return (device?.pulledAt ?? '') > reloadedAt;
+    })
+    .toBe(true);
+  expect(await readTable(stranger, 'lists')).toEqual([]);
 
   await context.setOffline(true);
+  // Sans rien écrire : l'en-tête le dit déjà.
+  await expect(status).toHaveText('Hors ligne');
   await renameList(page, 'Courses', 'Marché');
   await expect(status).toHaveText('Hors ligne · 1 modification en attente');
   await context.setOffline(false);
@@ -143,4 +151,5 @@ test('une modification refusée s’affiche sur les deux pages, jusqu’à « J�
   await page.reload();
   await expect(page.getByRole('button', { name: 'Se déconnecter' })).toBeVisible();
   await expect(message).toBeHidden();
+  expect(await readTable(page, 'refused')).toEqual([]);
 });

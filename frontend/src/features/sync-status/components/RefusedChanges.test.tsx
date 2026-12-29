@@ -52,6 +52,11 @@ function messages() {
   return screen.queryAllByRole('alert').map((alert) => alert.textContent?.replace(/\s/g, ' '));
 }
 
+/** Plus long que le temps où « J'ai compris » est ignoré après un départ. */
+function pause() {
+  return new Promise((resolve) => setTimeout(resolve, 550));
+}
+
 function buttons() {
   return screen.getAllByRole('button', { name: "J'ai compris" });
 }
@@ -93,14 +98,31 @@ test('« J’ai compris » efface ce refus seulement, et passe au message suivan
   expect(messages().join()).not.toContain('Marché');
   expect(document.activeElement).toBe(buttons()[1]);
 
+  await pause();
   await userEvent.click(buttons()[1] as HTMLElement);
   await waitFor(() => expect(messages()).toHaveLength(1));
   expect(document.activeElement).toBe(buttons()[0]);
   expect(onEmptied).not.toHaveBeenCalled();
 
+  await pause();
   await userEvent.click(buttons()[0] as HTMLElement);
   await waitFor(() => expect(messages()).toHaveLength(0));
   expect(onEmptied).toHaveBeenCalledOnce();
+});
+
+test('un double appui n’efface pas le message qui prend la place', async () => {
+  await show(gone, invalid);
+
+  await userEvent.click(buttons()[0] as HTMLElement);
+  await waitFor(() => expect(messages()).toHaveLength(1));
+  await userEvent.click(buttons()[0] as HTMLElement);
+
+  expect(dismissRefusedChange).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(buttons()[0]);
+
+  await pause();
+  await userEvent.click(buttons()[0] as HTMLElement);
+  expect(dismissRefusedChange).toHaveBeenLastCalledWith(2);
 });
 
 test('un effacement qui échoue garde le message', async () => {

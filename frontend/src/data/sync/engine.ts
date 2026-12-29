@@ -203,6 +203,7 @@ function syncAccount(
     pause();
     subscription.unsubscribe();
     window.removeEventListener('online', restart);
+    window.removeEventListener('offline', restart);
     document.removeEventListener('visibilitychange', handleVisibility);
   }
 
@@ -220,6 +221,8 @@ function syncAccount(
     error() {},
   });
   window.addEventListener('online', restart);
+  // Rien à envoyer, mais l'échec du cycle dit tout de suite qu'on est hors ligne.
+  window.addEventListener('offline', restart);
   document.addEventListener('visibilitychange', handleVisibility);
   return stop;
 }
