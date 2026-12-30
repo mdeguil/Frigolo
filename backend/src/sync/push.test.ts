@@ -4,9 +4,10 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../test/global-setup.ts';
 import { createSignedInUser, createTestAuth } from '../../test/signed-in-user.ts';
-import { backendPid, deferred } from '../../test/wait-until-blocked.ts';
+import { backendPid, deferred, waitUntilBlocking } from '../../test/wait-until-blocked.ts';
 import { createDatabase } from '../db/client.ts';
 import { user } from '../features/auth/index.ts';
+import { items } from '../features/items/index.ts';
 import { lists, listsSync } from '../features/lists/index.ts';
 import { applyPush } from './push.ts';
 import { syncClients } from './schema.ts';
@@ -321,4 +322,220 @@ test('annonce une fois chaque liste changée, avec sa version finale et ses memb
       { id: other, version: 1, memberIds: [ana.id] },
     ]),
   );
+});
+
+function createItem(seq: number, rowId: string, list: string, name = 'Lait'): PushEntry {
+  const fields = { listId: list, name, quantity: '', createdAt };
+  return { seq, table: 'items', rowId, op: 'create', fields };
+}
+
+function updateItem(seq: number, rowId: string, fields: Record<string, unknown>): PushEntry {
+  return { seq, table: 'items', rowId, op: 'update', fields };
+}
+
+async function storedItems(list: string) {
+  return db.select().from(items).where(eq(items.listId, list)).orderBy(items.rowVersion);
+}
+
+describe('articles', () => {
+  let itemId: string;
+
+  beforeEach(() => {
+    itemId = randomUUID();
+  });
+
+  test('une liste et ses articles créés dans le même envoi', async () => {
+    const other = randomUUID();
+
+    const { response, changes } = await push(ana, [
+      create(1, listId, 'Courses'),
+      createItem(2, itemId, listId),
+      createItem(3, other, listId, 'Farine'),
+      updateItem(4, itemId, { inCart: true }),
+    ]);
+
+    expect(response).toEqual({ lastSeq: 4, refused: [] });
+    expect(changes).toEqual([{ id: listId, version: 4, memberIds: [ana.id] }]);
+    expect(await storedItems(listId)).toMatchObject([
+      { id: other, rowVersion: 3 },
+      { id: itemId, inCart: true, rowVersion: 4 },
+    ]);
+  });
+
+  test('l’annonce d’un article changé porte la version de sa liste', async () => {
+    await push(ana, [create(1, listId, 'Courses'), createItem(2, itemId, listId)]);
+
+    const { changes } = await push(ana, [updateItem(3, itemId, { inCart: true })]);
+
+    expect(changes).toEqual([{ id: listId, version: 3, memberIds: [ana.id] }]);
+  });
+
+  test('un envoi répété ne s’applique qu’une fois', async () => {
+    const entries = [
+      create(1, listId, 'Courses'),
+      createItem(2, itemId, listId),
+      updateItem(3, itemId, { inCart: true }),
+    ];
+    await push(ana, entries);
+    await push(ana, [updateItem(4, itemId, { inCart: false })], randomUUID());
+
+    const again = await push(ana, entries);
+
+    expect(again.response).toEqual({ lastSeq: 3, refused: [] });
+    expect(again.changes).toEqual([]);
+    expect(await storedItems(listId)).toMatchObject([{ inCart: false, rowVersion: 4 }]);
+    expect(await versionsOf([listId])).toEqual([4]);
+  });
+
+  test('le même ajout reçu plusieurs fois en même temps ne crée qu’un article', async () => {
+    await push(ana, [create(1, listId, 'Courses')]);
+    const entries = [createItem(2, itemId, listId)];
+
+    const results = await Promise.all(Array.from({ length: 8 }, () => push(ana, entries)));
+
+    expect(results.map((result) => result.response)).toEqual(
+      Array(8).fill({ lastSeq: 2, refused: [] }),
+    );
+    expect(await storedItems(listId)).toHaveLength(1);
+    expect(await versionsOf([listId])).toEqual([2]);
+  });
+
+  test('un même identifiant ajouté par plusieurs appareils à la fois : un seul passe', async () => {
+    await push(ana, [create(1, listId, 'Courses')]);
+
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => push(ana, [createItem(1, itemId, listId)], randomUUID())),
+    );
+
+    const refused = results.flatMap((result) => result.response.refused);
+    expect(refused).toHaveLength(7);
+    expect(refused.every((refusal) => refusal.reason === 'already-exists')).toBe(true);
+    expect(await versionsOf([listId])).toEqual([2]);
+  });
+
+  test('des envois simultanés sur plusieurs articles ne perdent rien et numérotent sans trou', async () => {
+    const other = randomUUID();
+    const ids = Array.from({ length: 8 }, () => randomUUID());
+    await push(ana, [create(1, listId, 'Courses'), create(2, other, 'Marché')]);
+
+    await Promise.all(
+      ids.map((id, index) => {
+        const inOther = randomUUID();
+        const entries = [createItem(1, id, listId), createItem(2, inOther, other)];
+        // La moitié dans l'ordre inverse : sans verrous pris d'un coup, les envois se bloqueraient.
+        if (index % 2) {
+          entries.splice(0, 2, createItem(1, inOther, other), createItem(2, id, listId));
+        }
+        return push(ana, entries, randomUUID());
+      }),
+    );
+    await Promise.all(
+      ids.map((id) => push(ana, [updateItem(1, id, { inCart: true })], randomUUID())),
+    );
+
+    const stored = await storedItems(listId);
+    expect(stored.map((item) => item.id).sort()).toEqual([...ids].sort());
+    expect(stored.every((item) => item.inCart)).toBe(true);
+    expect(stored.map((item) => item.rowVersion)).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(await versionsOf([listId, other])).toEqual([17, 9]);
+  });
+
+  test('deux champs du même article changés en même temps sont gardés tous les deux', async () => {
+    const ids = Array.from({ length: 8 }, () => randomUUID());
+    await push(ana, [
+      create(1, listId, 'Courses'),
+      ...ids.map((id, index) => createItem(index + 2, id, listId)),
+    ]);
+
+    await Promise.all(
+      ids.flatMap((id) => [
+        push(ana, [updateItem(1, id, { quantity: '3' })], randomUUID()),
+        push(ana, [updateItem(1, id, { inCart: true })], randomUUID()),
+      ]),
+    );
+
+    const stored = await storedItems(listId);
+    expect(stored.map(({ quantity, inCart }) => ({ quantity, inCart }))).toEqual(
+      Array(8).fill({ quantity: '3', inCart: true }),
+    );
+    expect(await versionsOf([listId])).toEqual([25]);
+  });
+
+  test('un ajout pendant la suppression de la liste attend, puis est refusé', async () => {
+    await push(ana, [create(1, listId, 'Courses')]);
+    const locked = deferred<number>();
+    const resume = deferred();
+    const deleting = db.transaction(async (tx) => {
+      await listsSync.apply(tx, ana.id, update(2, listId, { deletedAt }));
+      locked.resolve(await backendPid(tx));
+      await resume.promise;
+    });
+    const pid = await locked.promise;
+
+    const pushing = push(ana, [createItem(1, itemId, listId)], randomUUID());
+    await waitUntilBlocking(db, pid);
+    resume.resolve();
+    await deleting;
+
+    const { response, changes } = await pushing;
+    expect(response.refused).toEqual([
+      { seq: 1, table: 'items', rowId: itemId, reason: 'list-deleted', row: null },
+    ]);
+    expect(changes).toEqual([]);
+    expect(await storedItems(listId)).toEqual([]);
+  });
+
+  test('un article refusé n’arrête pas le lot, et le refus est redonné', async () => {
+    await push(ana, [create(1, listId, 'Courses'), createItem(2, itemId, listId)]);
+    const next = randomUUID();
+    const entries = [updateItem(3, itemId, { name: '' }), createItem(4, next, listId, 'Farine')];
+
+    const first = await push(ana, entries);
+    const again = await push(ana, entries);
+
+    expect(first.response.refused).toEqual([
+      {
+        seq: 3,
+        table: 'items',
+        rowId: itemId,
+        reason: 'invalid',
+        row: {
+          id: itemId,
+          listId,
+          name: 'Lait',
+          quantity: '',
+          inCart: false,
+          createdAt,
+          deletedAt: null,
+        },
+      },
+    ]);
+    expect(again.response).toEqual(first.response);
+    expect(await storedItems(listId)).toHaveLength(2);
+    expect(await versionsOf([listId])).toEqual([3]);
+  });
+
+  test('ne montre ni ne change les articles d’Ana quand Ben les envoie', async () => {
+    await push(ana, [create(1, listId, 'Courses'), createItem(2, itemId, listId)]);
+    const before = await storedItems(listId);
+
+    const { response, changes } = await push(
+      ben,
+      [
+        updateItem(1, itemId, { name: 'Pirate' }),
+        createItem(2, randomUUID(), listId, 'Pirate'),
+        updateItem(3, itemId, { name: '' }),
+      ],
+      randomUUID(),
+    );
+
+    expect(response.refused).toMatchObject([
+      { seq: 1, reason: 'not-found', row: null },
+      { seq: 2, reason: 'not-found', row: null },
+      { seq: 3, reason: 'invalid', row: null },
+    ]);
+    expect(changes).toEqual([]);
+    expect(await storedItems(listId)).toEqual(before);
+    expect(await versionsOf([listId])).toEqual([2]);
+  });
 });

@@ -127,11 +127,14 @@ describe.each(['push', 'pull'] as const)('POST /api/sync/%s', (route) => {
     expect(await stored()).toEqual(before);
   });
 
-  test('demande la mise à jour d’un autre protocole, avant de lire le reste', async () => {
-    const response = await send(route, { protocol: SYNC_PROTOCOL - 1, quoi: 'un format inconnu' });
+  test.each([SYNC_PROTOCOL - 1, SYNC_PROTOCOL + 1])(
+    'demande la mise à jour du protocole %i, avant de lire le reste',
+    async (protocol) => {
+      const response = await send(route, { protocol, quoi: 'un format inconnu' });
 
-    expect([response.status, response.body]).toEqual([426, { error: 'update-required' }]);
-  });
+      expect([response.status, response.body]).toEqual([426, { error: 'update-required' }]);
+    },
+  );
 
   test.each([
     ['qui n’est pas du JSON', '{'],

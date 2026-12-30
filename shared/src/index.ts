@@ -119,7 +119,7 @@ export const pullResponseSchema = z.object({
   lists: z.array(
     z.object({
       version,
-      /** `items` porte tous les articles de la liste, et pas seulement les changés. */
+      /** Vrai : `items` porte tous les articles de la liste, et pas seulement les changés. */
       complete: z.boolean(),
       list: listRowSchema,
       items: z.array(itemRowSchema),

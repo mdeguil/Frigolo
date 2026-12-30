@@ -1,13 +1,17 @@
-import type { ListRow, PushEntry, PushRequest, PushResponse } from '@frigolo/shared';
+import type { ItemRow, ListRow, PushEntry, PushRequest, PushResponse } from '@frigolo/shared';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Database, Transaction } from '../db/client.ts';
 import type { SyncedTable } from '../db/synced-table.ts';
 import { user } from '../features/auth/index.ts';
+import { itemsSync } from '../features/items/index.ts';
 import { listMembers, lists, listsSync } from '../features/lists/index.ts';
 import { syncClients } from './schema.ts';
 
-/** Une `Map` : un objet aurait aussi des clés comme `constructor`. */
-const tables = new Map<string, SyncedTable<ListRow>>([['lists', listsSync]]);
+/** Les tables synchronisées. Une `Map` : un objet aurait aussi des clés comme `constructor`. */
+const tables = new Map<string, SyncedTable<ListRow> | SyncedTable<ItemRow>>([
+  ['lists', listsSync],
+  ['items', itemsSync],
+]);
 
 type Refused = PushResponse['refused'][number];
 
@@ -17,11 +21,19 @@ async function withRow(
   userId: string,
   refusal: Omit<Refused, 'row'>,
 ): Promise<Refused> {
-  const { table, rowId } = refusal;
-  if (table === 'lists') {
-    return { ...refusal, table, row: await listsSync.read(tx, userId, rowId) };
+  const row = (await tables.get(refusal.table)?.read(tx, userId, refusal.rowId)) ?? null;
+  // TypeScript ne relie pas la table à la forme de sa ligne.
+  return { ...refusal, row } as Refused;
+}
+
+/** Les listes du compte que ces entrées touchent, toutes tables réunies. */
+async function touchedLists(tx: Transaction, userId: string, entries: PushEntry[]) {
+  const ids = new Set<string>();
+  // L'une après l'autre : la transaction n'a qu'une connexion.
+  for (const table of tables.values()) {
+    for (const id of await table.listIds(tx, userId, entries)) ids.add(id);
   }
-  return { ...refusal, row: null };
+  return [...ids];
 }
 
 /** Une liste changée par un envoi, et les comptes à prévenir. */
@@ -61,7 +73,7 @@ async function lockClient(tx: Transaction, userId: string, clientId: string) {
  * se bloquent pas. Rend leur version avant l'envoi.
  */
 async function lockLists(tx: Transaction, userId: string, entries: PushEntry[]) {
-  const ids = await listsSync.listIds(tx, userId, entries);
+  const ids = await touchedLists(tx, userId, entries);
   const locked = await tx
     .select({ id: lists.id, version: lists.version })
     .from(lists)
@@ -77,7 +89,7 @@ async function findChanges(
   accepted: PushEntry[],
   versionsBefore: Map<string, number>,
 ): Promise<ListChange[]> {
-  const ids = await listsSync.listIds(tx, userId, accepted);
+  const ids = await touchedLists(tx, userId, accepted);
   const rows = await tx
     .select({ id: lists.id, version: lists.version, memberId: listMembers.userId })
     .from(lists)

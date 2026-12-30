@@ -11,7 +11,7 @@ import type { SyncedTable } from '../../db/synced-table.ts';
 import { listMembers, lists } from './schema.ts';
 
 /** La liste est à ce compte. Toute lecture et toute modification passent par ce filtre. */
-function isMember(userId: string) {
+export function isMember(userId: string) {
   return and(eq(listMembers.listId, lists.id), eq(listMembers.userId, userId));
 }
 
@@ -48,6 +48,25 @@ async function findList(tx: Transaction, userId: string, listId: string) {
     .innerJoin(listMembers, isMember(userId))
     .where(eq(lists.id, listId));
   return found;
+}
+
+/**
+ * Verrouille une liste du compte avant d'y changer un article : deux changements ne prennent pas le
+ * même numéro de version.
+ */
+export async function lockMemberList(tx: Transaction, userId: string, listId: string) {
+  const [found] = await tx
+    .select({ version: lists.version, deletedAt: lists.deletedAt })
+    .from(lists)
+    .innerJoin(listMembers, isMember(userId))
+    .where(eq(lists.id, listId))
+    .for('update', { of: lists });
+  return found;
+}
+
+/** Compte dans la liste un changement de son contenu. Elle doit être verrouillée. */
+export async function setListVersion(tx: Transaction, listId: string, version: number) {
+  await tx.update(lists).set({ version }).where(eq(lists.id, listId));
 }
 
 async function createList(

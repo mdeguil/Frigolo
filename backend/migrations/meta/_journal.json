@@ -15,6 +15,13 @@
       "when": 1798538097715,
       "tag": "0001_lists_and_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798636542132,
+      "tag": "0002_items",
+      "breakpoints": true
     }
   ]
 }
