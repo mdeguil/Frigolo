@@ -92,7 +92,7 @@ test('une liste perdue nomme les articles qui n’ont pas été gardés', async 
   expect(messages()).toEqual([
     '« Courses » a été supprimée. Articles non gardés : Lait, Farine.',
     "« Courses » n'existe plus, ou tu n'y as plus accès. Articles non gardés : Lait.",
-    "Une modification de « Courses » n'a pas pu être enregistrée. Articles non gardés : Lait, Farine.",
+    "« Courses » n'a pas pu être enregistrée. Articles non gardés : Lait, Farine.",
     "Une liste n'existe plus. Articles non gardés : Lait, Farine.",
     "Une liste n'existe plus. Articles non gardés : Lait.",
     "Une modification de « Courses » n'a pas pu être enregistrée.",

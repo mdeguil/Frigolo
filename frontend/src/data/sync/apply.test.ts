@@ -535,6 +535,89 @@ describe('une liste perdue', () => {
     expect(await db.outbox.count()).toBe(0);
   });
 
+  test('supprimée ailleurs, elle ne dit rien d’un article déjà connu coché entre-temps', async () => {
+    await db.items.add(item({ id: eggsId, name: 'Œufs' }));
+    await createItem();
+    await updateItem({ deletedAt });
+    const sent = await send();
+    // Dans l'envoi, le serveur l'aurait accepté sans effet.
+    await updateItem({ inCart: true }, eggsId);
+
+    await applyPushResponse(db, sent, {
+      lastSeq: 2,
+      refused: [itemRefusal(1, 'list-deleted'), itemRefusal(2, 'not-found')],
+    });
+
+    expect(await db.refused.count()).toBe(0);
+    expect(await db.lists.count()).toBe(0);
+    expect(await db.items.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test.each([
+    { when: 'acceptée dans le même envoi', lastSeq: 2 },
+    { when: 'encore en attente', lastSeq: 1 },
+  ])('supprimée ici aussi, sa suppression $when : aucun message', async ({ lastSeq }) => {
+    await createItem();
+    await update({ deletedAt });
+
+    await applyPushResponse(db, await send(), {
+      lastSeq,
+      refused: [itemRefusal(1, 'list-deleted')],
+    });
+
+    expect(await db.refused.count()).toBe(0);
+    expect(await db.lists.count()).toBe(0);
+    expect(await db.items.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('supprimée ici mais refusée elle-même, elle le dit sans nommer d’article', async () => {
+    await create(otherId, 'Bricolage');
+    await createItem(flourId, 'Clous', otherId);
+    await recordChange({ table: 'lists', rowId: otherId, op: 'update', fields: { deletedAt } });
+
+    await applyPushResponse(db, await send(), {
+      lastSeq: 1,
+      refused: [{ ...refusal(1, 'invalid', null), rowId: otherId }],
+    });
+
+    expect(await db.refused.toArray()).toEqual([{ id: 1, label: 'Bricolage', reason: 'invalid' }]);
+    expect(await db.lists.toCollection().primaryKeys()).toEqual([id]);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('supprimée des deux côtés, un renommage refusé n’ajoute aucun message', async () => {
+    await createItem();
+    await update({ name: 'Épicerie' });
+    await update({ deletedAt });
+
+    await applyPushResponse(db, await send(), {
+      lastSeq: 3,
+      refused: [
+        itemRefusal(1, 'list-deleted'),
+        refusal(2, 'invalid', { ...row('Courses'), deletedAt }),
+      ],
+    });
+
+    expect(await db.refused.count()).toBe(0);
+    expect(await db.lists.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('dite supprimée par le serveur, et non ici, elle nomme ses articles', async () => {
+    await createItem();
+    const list = { ...row('Courses'), deletedAt };
+    await applyPullResponse(db, request, pulledItems([], { list }));
+
+    await applyPushResponse(db, await send(), {
+      lastSeq: 1,
+      refused: [itemRefusal(1, 'list-deleted')],
+    });
+
+    expect(await db.refused.toArray()).toMatchObject([{ label: 'Courses', items: ['Lait'] }]);
+  });
+
   test('se retrouve même si l’article refusé n’est plus sur l’appareil', async () => {
     await createItem();
     await createItem(flourId, 'Farine');
