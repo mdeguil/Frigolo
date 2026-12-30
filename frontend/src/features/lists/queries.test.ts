@@ -55,6 +55,13 @@ test('marque les listes qui ont une modification en attente', async () => {
   ]);
 });
 
+test('une modification d’une autre table ne marque pas la liste', async () => {
+  await db.lists.add(row('a', '2026-12-29T10:00:00.000Z'));
+  await db.outbox.add({ clientId: 'x', table: 'items', rowId: 'a', op: 'update', fields: {} });
+
+  expect((await getLists()).lists).toEqual([{ id: 'a', name: 'Liste a', pending: false }]);
+});
+
 test('dit si une première réception a eu lieu', async () => {
   expect((await getLists()).received).toBe(false);
 

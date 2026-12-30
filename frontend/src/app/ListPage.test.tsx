@@ -232,6 +232,41 @@ test('une suppression qui finit après l’ouverture d’une autre liste y laiss
   expect(router.state.location.pathname).toBe(`/lists/${garden}`);
 });
 
+const newItem = () => screen.findByRole<HTMLInputElement>('textbox', { name: 'Nouvel article' });
+
+test('changer de liste avec une saisie en cours n’ajoute rien, puis ajoute à la liste ouverte', async () => {
+  // jsdom ne fait pas défiler.
+  Element.prototype.scrollIntoView = vi.fn();
+  await addLists();
+  const router = show(`/lists/${courses}`);
+  fireEvent.change(await newItem(), { target: { value: 'Lait' } });
+
+  await act(() => router.navigate(`/lists/${garden}`));
+  await title('Jardin');
+  const field = await newItem();
+  expect(field.value).toBe('');
+  expect(await db.items.count()).toBe(0);
+  fireEvent.change(field, { target: { value: 'Terreau' } });
+  fireEvent.submit(field);
+
+  expect(await screen.findByRole('checkbox', { name: 'Terreau' })).toBeTruthy();
+  expect(await db.items.toArray()).toMatchObject([{ name: 'Terreau', listId: garden }]);
+});
+
+test('le dernier article parti avec le focus le laisse au titre, sans faire défiler', async () => {
+  await addLists();
+  const milk = '00000000-0000-4000-8000-000000000003';
+  await db.items.add({ ...row(milk, 'Lait'), listId: courses, quantity: '', inCart: false });
+  show(`/lists/${courses}`);
+  (await screen.findByRole('checkbox', { name: 'Lait' })).focus();
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+  await act(() => db.items.delete(milk));
+
+  await expectFocus('Courses');
+  expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+});
+
 test('ignore un second appui au même endroit, sur tout l’écran', async () => {
   await addLists();
   show(`/lists/${courses}`);

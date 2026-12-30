@@ -20,7 +20,7 @@ async function accountDatabase(page: Page): Promise<string> {
 /** Tout le contenu d'une table. */
 export async function readTable(
   page: Page,
-  table: 'lists' | 'outbox' | 'refused' | 'device',
+  table: 'lists' | 'items' | 'outbox' | 'refused' | 'device',
 ): Promise<unknown[]> {
   const name = await accountDatabase(page);
   return page.evaluate(

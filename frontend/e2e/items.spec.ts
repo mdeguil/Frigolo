@@ -1,0 +1,441 @@
+import type { BrowserContext, Page } from '@playwright/test';
+import { expect, test } from './support/fixtures';
+import {
+  addItem,
+  deleteItemElsewhere,
+  inCart,
+  isUncovered,
+  itemBox,
+  itemRow,
+  nameField,
+  quantityField,
+  savedInCart,
+  toTake,
+} from './support/items';
+import { createList, listRow, listTitle, openList, showLists } from './support/lists';
+import { readTable } from './support/local-database';
+
+const sizes = [
+  { device: 'téléphone', viewport: { width: 390, height: 844 } },
+  { device: 'PC', viewport: { width: 1280, height: 800 } },
+];
+
+const addButton = (page: Page) => page.getByRole('button', { name: 'Ajouter', exact: true });
+const mark = (page: Page) => page.getByText('Pas encore envoyé', { exact: true });
+
+function overflows(page: Page) {
+  return page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  );
+}
+
+/** Ouvre une liste neuve, avec ces articles. */
+async function openNewList(page: Page, items: string[], list = 'Courses') {
+  await page.goto('/');
+  await createList(page, list);
+  await openList(page, list);
+  for (const name of items) await addItem(page, name);
+  // Sur téléphone, le premier article est à la place de la liste touchée : trop tôt, l'appui suivant
+  // serait ignoré, comme un double appui.
+  await page.waitForTimeout(500);
+}
+
+/** Le milieu de la ligne, loin de la case : toute la ligne répond. */
+async function middleOf(page: Page, name: string) {
+  const box = await itemRow(page, name).boundingBox();
+  if (!box) throw new Error('Ligne invisible.');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+for (const { device, viewport } of sizes) {
+  test.describe(device, () => {
+    test.use({ viewport, hasTouch: true });
+
+    test('ajouter trois articles au clavier, sans quitter le champ', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, []);
+      await expect(page.getByText("Aucun article pour l'instant.")).toBeVisible();
+      // Même sans article, le formulaire est en bas de l'écran.
+      const field = await nameField(page).boundingBox();
+      expect((field?.y ?? 0) + (field?.height ?? 0)).toBeGreaterThan(viewport.height - 48);
+      for (const input of [nameField(page), quantityField(page)]) {
+        // En dessous, l'iPhone zoome sur le champ.
+        await expect(input).toHaveCSS('font-size', '16px');
+      }
+
+      await nameField(page).click();
+      await page.keyboard.type('Lait');
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+      await expect(nameField(page)).toHaveValue('');
+      await page.keyboard.type('Farine');
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('500 g');
+      await page.keyboard.press('Enter');
+      await expect(nameField(page)).toBeFocused();
+      await expect(quantityField(page)).toHaveValue('');
+      await page.keyboard.type('Pain');
+      await page.keyboard.press('Enter');
+
+      await expect(itemRow(page, 'Pain')).toBeVisible();
+      await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(3);
+      await expect(itemRow(page, 'Farine')).toContainText('500 g');
+      await expect(nameField(page)).toBeFocused();
+      await expect(page.getByText("Aucun article pour l'instant.")).toHaveCount(0);
+      expect(await readTable(page, 'items')).toHaveLength(3);
+      // Envoyés, ils ne portent plus de repère.
+      await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+      await expect(mark(page)).toHaveCount(0);
+    });
+
+    test('avec 40 articles, la barre d’ajout ne cache ni l’article ajouté ni la ligne qui a le focus', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, []);
+      for (let index = 1; index <= 40; index += 1) {
+        await addItem(page, `Article ${index} fin`);
+        await expect.poll(() => isUncovered(itemBox(page, `Article ${index} fin`))).toBe(true);
+      }
+      await expect(nameField(page)).toBeInViewport({ ratio: 1 });
+
+      // Du haut vers le bas, au clavier.
+      await itemBox(page, 'Article 1 fin').focus();
+      for (let index = 2; index <= 40; index += 1) {
+        await page.keyboard.press('Tab');
+        await expect(itemBox(page, `Article ${index} fin`)).toBeFocused();
+        await expect.poll(() => isUncovered(itemBox(page, `Article ${index} fin`))).toBe(true);
+      }
+    });
+
+    test('cocher barre tout de suite, puis passe dans le panier ; décocher en ressort', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, ['Lait', 'Pain', 'Sel']);
+
+      const { x, y } = await middleOf(page, 'Lait');
+      await page.mouse.click(x, y);
+
+      await expect(itemBox(page, 'Lait')).toBeChecked();
+      await expect(page.getByText('Lait', { exact: true })).toHaveCSS(
+        'text-decoration-line',
+        'line-through',
+      );
+      // Encore à sa place.
+      await expect(toTake(page)).toHaveCount(3);
+      await expect(page.getByRole('heading', { name: 'Dans le panier (1)' })).toBeVisible();
+      await expect(toTake(page)).toHaveCount(2);
+      await expect(inCart(page)).toHaveAccessibleName(/Lait/);
+      expect(await savedInCart(page)).toEqual(['Lait']);
+
+      await itemBox(page, 'Lait').click();
+      await expect(itemBox(page, 'Lait')).not.toBeChecked();
+      await expect(toTake(page)).toHaveCount(3);
+      await expect(page.getByRole('heading', { name: /Dans le panier/ })).toHaveCount(0);
+      expect(await savedInCart(page)).toEqual([]);
+    });
+
+    test('un double appui au doigt sur le premier article ne coche que lui', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, ['Lait', 'Pain', 'Sel']);
+      const { x, y } = await middleOf(page, 'Lait');
+
+      await page.touchscreen.tap(x, y);
+      await page.waitForTimeout(80);
+      await page.touchscreen.tap(x, y);
+
+      await expect(inCart(page)).toHaveCount(1);
+      await expect(inCart(page)).toBeChecked();
+      expect(await savedInCart(page)).toEqual(['Lait']);
+    });
+
+    test('deux appuis à 120 ms sur le premier et le troisième cochent ces deux-là', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, ['Lait', 'Pain', 'Sel', 'Œufs']);
+      const first = await middleOf(page, 'Lait');
+      const third = await middleOf(page, 'Sel');
+
+      await page.touchscreen.tap(first.x, first.y);
+      await page.waitForTimeout(120);
+      await page.touchscreen.tap(third.x, third.y);
+
+      await expect(itemBox(page, 'Lait')).toBeChecked();
+      await expect(itemBox(page, 'Sel')).toBeChecked();
+      await expect(inCart(page)).toHaveCount(2);
+      expect(await savedInCart(page)).toEqual(['Lait', 'Sel']);
+    });
+
+    test('un nom de 200 caractères sans espace et une quantité de 50 tiennent dans l’écran', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      const name = 'a'.repeat(200);
+      const quantity = 'c'.repeat(50);
+      await signIn(context);
+      await openNewList(page, []);
+      await addItem(page, name, quantity);
+
+      for (const width of [viewport.width, 320]) {
+        await page.setViewportSize({ ...viewport, width });
+        expect(await overflows(page)).toBe(false);
+        for (const part of [itemBox(page, name), page.getByText(quantity, { exact: true })]) {
+          await part.scrollIntoViewIfNeeded();
+          await expect(part).toBeInViewport({ ratio: 1 });
+        }
+        for (const part of [nameField(page), quantityField(page), addButton(page)]) {
+          await expect(part).toBeInViewport({ ratio: 1 });
+        }
+      }
+      await itemBox(page, name).click();
+      await expect(inCart(page)).toBeChecked();
+      expect(await overflows(page)).toBe(false);
+    });
+
+    test('sous un nom de liste de 200 caractères, le formulaire reste à l’écran', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, ['Lait', 'Pain'], 'a'.repeat(200));
+
+      for (const size of [viewport, { width: 320, height: 568 }]) {
+        await page.setViewportSize(size);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        for (const part of [nameField(page), quantityField(page), addButton(page)]) {
+          await expect(part).toBeInViewport({ ratio: 1 });
+          expect(await isUncovered(part)).toBe(true);
+        }
+      }
+      await addItem(page, 'Sel');
+      await expect.poll(() => isUncovered(itemBox(page, 'Sel'))).toBe(true);
+    });
+
+    test('sans rien pouvoir envoyer : ajouter, cocher, décocher, recharger et relire', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, []);
+      await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+      await context.route('**/api/sync/**', (route) => route.abort());
+
+      await addItem(page, 'Lait', '2');
+      await addItem(page, 'Pain');
+      await addItem(page, 'Sel');
+      await itemBox(page, 'Lait').click();
+      await itemBox(page, 'Pain').click();
+      await expect(inCart(page)).toHaveCount(2);
+      await itemBox(page, 'Pain').click();
+      await expect(inCart(page)).toHaveCount(1);
+      await page.reload();
+
+      await expect(toTake(page)).toHaveCount(2);
+      await expect(inCart(page)).toHaveAccessibleName(/Lait/);
+      await expect(inCart(page)).toBeChecked();
+      await expect(itemRow(page, 'Lait')).toContainText('2');
+      await expect(mark(page)).toHaveCount(3);
+
+      await context.unrouteAll();
+      await page.reload();
+      await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+      await expect(mark(page)).toHaveCount(0);
+      await expect(inCart(page)).toHaveAccessibleName(/Lait/);
+    });
+  });
+}
+
+test('un double appui sur une liste ne coche pas l’article apparu dessous', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(context);
+  await openNewList(page, ['Lait', 'Pain', 'Sel']);
+  const { x, y } = await middleOf(page, 'Lait');
+  await showLists(page);
+  const list = await listRow(page, 'Courses').boundingBox();
+  // La même place, sur les deux écrans.
+  expect(list?.y).toBeLessThan(y);
+  expect((list?.y ?? 0) + (list?.height ?? 0)).toBeGreaterThan(y);
+  await page.waitForTimeout(500);
+
+  await page.mouse.click(x, y);
+  await expect(itemBox(page, 'Lait')).toBeVisible();
+  await page.mouse.click(x, y);
+
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  expect(await savedInCart(page)).toEqual([]);
+});
+
+test('changer de liste sur grand écran avec une saisie en cours n’ajoute rien à la mauvaise liste', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  await page.goto('/');
+  await createList(page, 'Courses');
+  await createList(page, 'Jardin');
+  await openList(page, 'Courses');
+  await addItem(page, 'Lait');
+  await nameField(page).fill('Pain');
+
+  await openList(page, 'Jardin');
+  await expect(nameField(page)).toHaveValue('');
+  await expect(page.getByText("Aucun article pour l'instant.")).toBeVisible();
+  await addItem(page, 'Terreau');
+
+  await expect(page.getByRole('checkbox')).toHaveCount(1);
+  await openList(page, 'Courses');
+  await expect(itemBox(page, 'Lait')).toBeVisible();
+  await expect(page.getByRole('checkbox')).toHaveCount(1);
+});
+
+test('sur un appareil lent, la case suit l’appui sans attendre la base, et ne revient jamais en arrière', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  await openNewList(page, ['Lait', 'Pain', 'Sel']);
+  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+  await page.evaluate(() => {
+    // Chaque écriture commence 1 s après l'appui.
+    const request = navigator.locks.request.bind(navigator.locks) as (
+      ...args: unknown[]
+    ) => unknown;
+    Object.assign(navigator.locks, {
+      request: async (...args: unknown[]) => {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        return request(...args);
+      },
+    });
+    // À chaque image affichée, les articles cochés.
+    const frames: string[] = [];
+    Object.assign(window, { frames });
+    const record = () => {
+      const boxes = [...document.querySelectorAll<HTMLInputElement>('main [type=checkbox]')];
+      const isChecked = (name: string) =>
+        boxes.some((box) => box.checked && box.labels?.[0]?.textContent?.includes(name));
+      const state = ['Lait', 'Pain', 'Sel'].filter(isChecked).join(' ');
+      if (frames.at(-1) !== state) frames.push(state);
+      requestAnimationFrame(record);
+    };
+    record();
+  });
+
+  await itemBox(page, 'Lait').click();
+  await expect(itemBox(page, 'Lait')).toBeChecked();
+  expect(await savedInCart(page)).toEqual([]);
+  await itemBox(page, 'Sel').click();
+  await expect(inCart(page)).toHaveCount(2);
+  await expect.poll(() => savedInCart(page)).toEqual(['Lait', 'Sel']);
+  // Le temps que l'état de la base remplace celui de l'appui.
+  await page.waitForTimeout(1_200);
+
+  const frames = await page.evaluate(() => (window as unknown as { frames: string[] }).frames);
+  expect(frames).toEqual(['', 'Lait', 'Lait Sel']);
+});
+
+/** Un doigt dans Chromium. WebKit ne se pilote qu'à la souris. */
+async function press(page: Page, context: BrowserContext, browserName: string, name: string) {
+  const { x, y } = await middleOf(page, name);
+  if (browserName !== 'chromium') {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    return () => page.mouse.up();
+  }
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  return () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+test('un article supprimé ailleurs pendant l’appui : celui qui monte sous le doigt n’est pas coché', async ({
+  page,
+  context,
+  browserName,
+  signIn,
+}) => {
+  await signIn(context);
+  await openNewList(page, ['Lait', 'Pain', 'Sel']);
+  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+
+  const release = await press(page, context, browserName, 'Lait');
+  await deleteItemElsewhere(page, 'Lait');
+  await expect(itemBox(page, 'Lait')).toHaveCount(0);
+  await release();
+
+  // Rien n'arrive : il faut laisser le temps à un cochage de trop.
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  expect(await savedInCart(page)).toEqual([]);
+
+  await itemBox(page, 'Pain').click();
+  await expect(itemBox(page, 'Pain')).toBeChecked();
+});
+
+test('au clavier, le focus passe à la ligne voisine, puis au titre', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  await openNewList(page, ['Lait', 'Pain']);
+
+  await itemBox(page, 'Lait').focus();
+  await page.keyboard.press('Space');
+  await expect(inCart(page)).toHaveCount(1);
+  await expect(itemBox(page, 'Pain')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(inCart(page)).toHaveCount(2);
+
+  await expect(listTitle(page, 'Courses')).toBeFocused();
+});
+
+test('une base pleine : l’écran le dit, garde la saisie et ne montre pas de fausse coche', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  await openNewList(page, ['Lait']);
+  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.add = () => {
+      throw new DOMException('plein', 'QuotaExceededError');
+    };
+  });
+
+  await nameField(page).fill('Farine');
+  await quantityField(page).fill('500 g');
+  await quantityField(page).press('Enter');
+  await expect(page.getByRole('alert')).toHaveText("L'article n'a pas été enregistré.");
+  await expect(nameField(page)).toHaveValue('Farine');
+  await expect(quantityField(page)).toHaveValue('500 g');
+
+  await itemBox(page, 'Lait').click();
+  await expect(page.getByText("Le changement n'a pas été enregistré.")).toBeVisible();
+  await expect(itemBox(page, 'Lait')).not.toBeChecked();
+});

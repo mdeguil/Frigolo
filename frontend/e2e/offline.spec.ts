@@ -1,4 +1,5 @@
 import { expect, test } from './support/fixtures';
+import { addItem, inCart, itemBox, itemRow, toTake } from './support/items';
 import {
   createList,
   deleteList,
@@ -43,3 +44,45 @@ test('les listes s’écrivent et se relisent hors ligne, puis partent', async (
   await expect(page.getByText('Pas encore envoyée')).toHaveCount(0);
   await expect(page.getByRole('listitem')).toHaveText([/Courses/, /Marché/]);
 });
+
+for (const { device, viewport } of [
+  { device: 'téléphone', viewport: { width: 390, height: 844 } },
+  { device: 'PC', viewport: { width: 1280, height: 800 } },
+]) {
+  test(`les articles s’ajoutent, se cochent et se relisent hors ligne, puis partent (${device})`, async ({
+    page,
+    context,
+    signIn,
+  }) => {
+    await page.setViewportSize(viewport);
+    await signIn(context);
+    await page.goto('/');
+    await expect(page.getByText("Tu n'as pas encore de liste.")).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await context.setOffline(true);
+    const mark = page.getByText('Pas encore envoyé', { exact: true });
+
+    await createList(page, 'Courses');
+    await openList(page, 'Courses');
+    await addItem(page, 'Farine', '500 g');
+    await addItem(page, 'Lait');
+    await addItem(page, 'Pain');
+    await itemBox(page, 'Lait').click();
+    await itemBox(page, 'Pain').click();
+    await expect(inCart(page)).toHaveCount(2);
+    await itemBox(page, 'Pain').click();
+    await expect(inCart(page)).toHaveCount(1);
+    await page.reload();
+
+    await expect(toTake(page)).toHaveCount(2);
+    await expect(itemRow(page, 'Farine')).toContainText('500 g');
+    await expect(inCart(page)).toHaveAccessibleName(/Lait/);
+    await expect(inCart(page)).toBeChecked();
+    await expect(mark).toHaveCount(3);
+
+    await context.setOffline(false);
+
+    await expect(mark).toHaveCount(0);
+    await expect(inCart(page)).toHaveAccessibleName(/Lait/);
+  });
+}

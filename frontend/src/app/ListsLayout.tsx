@@ -14,12 +14,15 @@ export function ListsLayout() {
   return (
     <main
       {...tapGuard}
-      className="mx-auto flex w-full max-w-md flex-1 flex-col p-6 pb-[calc(var(--spacing)*6+var(--spacing-safe-bottom))] md:max-w-4xl md:flex-row md:items-start md:gap-8"
+      className="mx-auto flex w-full max-w-md flex-1 flex-col p-6 pb-page-bottom md:max-w-4xl md:flex-row md:items-start md:gap-8"
     >
       <div className={`${isOpen ? 'hidden md:block' : ''} min-w-0 md:w-72 md:shrink-0`}>
         <ListsPanel isBeside={isOpen} />
       </div>
-      <div className={`${isOpen ? 'flex' : 'hidden md:flex'} min-w-0 flex-col gap-6 md:flex-1`}>
+      {/* Toute la hauteur : la barre d'ajout reste en bas, même sous une liste courte ou un long titre. */}
+      <div
+        className={`${isOpen ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col gap-6 md:self-stretch`}
+      >
         {isOpen ? (
           <Outlet />
         ) : (

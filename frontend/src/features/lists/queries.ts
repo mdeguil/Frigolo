@@ -13,7 +13,11 @@ export function getLists(): Promise<{ lists: ListItem[]; received: boolean }> {
 
   return db.transaction('r', db.lists, db.outbox, db.device, async () => {
     const records = await db.lists.toArray();
-    const pending = new Set((await db.outbox.toArray()).map(({ rowId }) => rowId));
+    const changes = await db.outbox.toArray();
+    // Celles de ses articles n'en font pas partie.
+    const pending = new Set(
+      changes.filter(({ table }) => table === 'lists').map(({ rowId }) => rowId),
+    );
     const device = await db.device.get('device');
 
     const lists = records

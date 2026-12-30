@@ -25,6 +25,10 @@
   --spacing-touch: 3rem;
   /* Marge basse de l'iPhone : la barre d'accueil ne recouvre rien. */
   --spacing-safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* Marge basse d'un écran. Une barre collée en bas la reprend pour aller jusqu'au bord. */
+  --spacing-page-bottom: calc(1.5rem + var(--spacing-safe-bottom));
+  /* Hauteur de la barre d'ajout, avec un message d'erreur : ce qui défile s'arrête au-dessus. */
+  --spacing-add-bar: calc(10rem + var(--spacing-safe-bottom));
 }
 
 @layer base {

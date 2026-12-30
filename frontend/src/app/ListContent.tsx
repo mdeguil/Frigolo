@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { ItemsSection } from '@/features/items';
 import { ListHeader, type ListItem, useList } from '@/features/lists';
 import { Button } from '@/ui/Button';
 import { ListNotFound } from './ListNotFound';
@@ -49,7 +50,10 @@ export function ListContent({ listId }: { listId: string }) {
               if (isShown.current) navigate('/', { replace: true });
             }}
           />
-          {/* Les articles (`ItemsSection`) se placent ici. */}
+          <ItemsSection
+            listId={listId}
+            onFocusLost={() => title.current?.focus({ preventScroll: true })}
+          />
         </>
       )}
       {state.status === 'ready' &&
