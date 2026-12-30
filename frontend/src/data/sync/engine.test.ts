@@ -92,7 +92,7 @@ async function openApp() {
   const account = await import('../account');
   const engine = await import('./engine');
   const { getLocalDatabase } = await import('../local-database');
-  const { recordChange } = await import('../record-change');
+  const { recordChange, recordChanges } = await import('../record-change');
   const start = () => {
     const stop = engine.startSync();
     stops.push(stop);
@@ -105,7 +105,7 @@ async function openApp() {
       op: 'create',
       fields: { name: 'Courses', createdAt },
     });
-  return { ...account, ...engine, start, create, database: getLocalDatabase };
+  return { ...account, ...engine, start, create, recordChanges, database: getLocalDatabase };
 }
 
 type App = Awaited<ReturnType<typeof openApp>>;
@@ -269,6 +269,29 @@ describe('ce qui lance un cycle', () => {
 });
 
 describe('la file change', () => {
+  test('un groupe de modifications part d’un coup, un groupe vide ne lance rien', async () => {
+    const app = await openStarted();
+    const items = ['Lait', 'Farine', 'Œufs'].map((name) => ({
+      table: 'items' as const,
+      rowId: crypto.randomUUID(),
+      op: 'create' as const,
+      fields: { listId, name, quantity: '', createdAt },
+    }));
+
+    await app.recordChanges([]);
+    await settled();
+    expect(server.routes).toEqual([]);
+
+    await app.recordChanges([
+      { table: 'lists', rowId: listId, op: 'create', fields: { name: 'Courses', createdAt } },
+      ...items,
+    ]);
+    await vi.waitFor(() => expect(server.routes).toEqual(['push', 'pull']));
+    await settled();
+    expect(server.routes).toEqual(['push', 'pull']);
+    expect(server.pushes[0]?.entries).toHaveLength(4);
+  });
+
   test('ce qui la quitte n’est pas une écriture : 150 modifications, une seule réception', async () => {
     const app = await openApp();
     await fillOutbox(app, 150);
