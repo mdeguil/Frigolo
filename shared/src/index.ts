@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 
-export const SYNC_PROTOCOL = 1;
+export const SYNC_PROTOCOL = 2;
 export const MAX_PUSH_ENTRIES = 100;
 
 /** En-tête de la suppression du compte : l'identifiant du compte que l'app affiche. */
@@ -16,13 +16,15 @@ const date = z.iso.datetime().refine((value) => !value.startsWith('00'));
 const version = z.int().nonnegative();
 const seq = z.int().positive();
 
-export const listNameSchema = z
+// PostgreSQL ne stocke pas le caractère nul.
+const text = z
   .string()
   .trim()
-  .min(1)
-  .max(200)
-  // PostgreSQL ne stocke pas le caractère nul.
-  .refine((name) => !name.includes('\u0000'));
+  .refine((value) => !value.includes('\u0000'));
+
+export const listNameSchema = text.min(1).max(200);
+export const itemNameSchema = listNameSchema;
+export const itemQuantitySchema = text.max(50);
 
 export const listCreateSchema = z.strictObject({ name: listNameSchema, createdAt: date });
 
@@ -37,6 +39,32 @@ export const listRowSchema = z.object({
   deletedAt: date.nullable(),
 });
 
+export const itemCreateSchema = z.strictObject({
+  listId: id,
+  name: itemNameSchema,
+  quantity: itemQuantitySchema,
+  createdAt: date,
+});
+
+export const itemUpdateSchema = z
+  .strictObject({
+    name: itemNameSchema.exactOptional(),
+    quantity: itemQuantitySchema.exactOptional(),
+    inCart: z.boolean().exactOptional(),
+    deletedAt: date.exactOptional(),
+  })
+  .refine((fields) => Object.keys(fields).length > 0);
+
+export const itemRowSchema = z.object({
+  id,
+  listId: id,
+  name: z.string(),
+  quantity: z.string(),
+  inCart: z.boolean(),
+  createdAt: date,
+  deletedAt: date.nullable(),
+});
+
 // `table` et `fields` restent larges : une entrée fautive est refusée seule, sans bloquer l'envoi.
 export const pushEntrySchema = z.object({
   seq,
@@ -47,7 +75,12 @@ export const pushEntrySchema = z.object({
   fields: z.record(z.string(), z.unknown()),
 });
 
-export const refusalReasonSchema = z.enum(['invalid', 'not-found', 'already-exists']);
+export const refusalReasonSchema = z.enum([
+  'invalid',
+  'not-found',
+  'already-exists',
+  'list-deleted',
+]);
 
 export const pushRequestSchema = z.object({
   protocol: z.literal(SYNC_PROTOCOL),
@@ -62,17 +95,18 @@ export const pushRequestSchema = z.object({
     ),
 });
 
+const refusal = { seq, rowId: id, reason: refusalReasonSchema };
+
+// La forme de `row` suit `table`. Une table inconnue n'a pas de ligne.
+const refusedEntrySchema = z.union([
+  z.object({ ...refusal, table: z.literal('lists'), row: listRowSchema.nullable() }),
+  z.object({ ...refusal, table: z.literal('items'), row: itemRowSchema.nullable() }),
+  z.object({ ...refusal, table: z.string(), row: z.null() }),
+]);
+
 export const pushResponseSchema = z.object({
   lastSeq: version,
-  refused: z.array(
-    z.object({
-      seq,
-      table: z.string(),
-      rowId: id,
-      reason: refusalReasonSchema,
-      row: listRowSchema.nullable(),
-    }),
-  ),
+  refused: z.array(refusedEntrySchema),
 });
 
 export const pullRequestSchema = z.object({
@@ -82,7 +116,15 @@ export const pullRequestSchema = z.object({
 });
 
 export const pullResponseSchema = z.object({
-  lists: z.array(z.object({ version, list: listRowSchema })),
+  lists: z.array(
+    z.object({
+      version,
+      /** `items` porte tous les articles de la liste, et pas seulement les changés. */
+      complete: z.boolean(),
+      list: listRowSchema,
+      items: z.array(itemRowSchema),
+    }),
+  ),
   removed: z.array(id),
 });
 
@@ -91,6 +133,9 @@ export const announcementSchema = z.object({ id, version });
 export type ListCreate = z.infer<typeof listCreateSchema>;
 export type ListUpdate = z.infer<typeof listUpdateSchema>;
 export type ListRow = z.infer<typeof listRowSchema>;
+export type ItemCreate = z.infer<typeof itemCreateSchema>;
+export type ItemUpdate = z.infer<typeof itemUpdateSchema>;
+export type ItemRow = z.infer<typeof itemRowSchema>;
 export type PushEntry = z.infer<typeof pushEntrySchema>;
 export type RefusalReason = z.infer<typeof refusalReasonSchema>;
 export type PushRequest = z.infer<typeof pushRequestSchema>;

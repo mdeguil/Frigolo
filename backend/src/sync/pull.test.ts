@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { PushEntry } from '@frigolo/shared';
+import { type PushEntry, SYNC_PROTOCOL } from '@frigolo/shared';
 import { afterAll, beforeEach, describe, expect, test } from 'vitest';
 import { testDatabaseUrl } from '../../test/global-setup.ts';
 import { createSignedInUser, createTestAuth } from '../../test/signed-in-user.ts';
@@ -44,7 +44,12 @@ function apply(user: { id: string }, entry: PushEntry) {
 }
 
 function pull(known: Record<string, number>) {
-  return readPull(db, ana.id, { protocol: 1, accountId: ana.id, lists: known });
+  return readPull(db, ana.id, { protocol: SYNC_PROTOCOL, accountId: ana.id, lists: known });
+}
+
+/** Une liste reçue, encore sans articles. */
+function received(version: number, list: ReturnType<typeof row>, complete = false) {
+  return { version, complete, list, items: [] };
 }
 
 function row(id: string, name: string, changes: { deletedAt?: string } = {}) {
@@ -57,7 +62,7 @@ test('rend à un nouvel appareil toutes les listes non supprimées du compte, et
   await apply(ana, update(gone, { deletedAt }));
 
   expect(await pull({})).toEqual({
-    lists: [{ version: 1, list: row(listId, 'Courses') }],
+    lists: [received(1, row(listId, 'Courses'), true)],
     removed: [],
   });
 });
@@ -71,7 +76,7 @@ describe('version différente', () => {
     await apply(ana, update(listId, { name: 'Marché' }));
 
     expect(await pull({ [listId]: 1 })).toEqual({
-      lists: [{ version: 2, list: row(listId, 'Marché') }],
+      lists: [received(2, row(listId, 'Marché'))],
       removed: [],
     });
   });
@@ -80,31 +85,31 @@ describe('version différente', () => {
     await apply(ana, update(listId, { deletedAt }));
 
     expect(await pull({ [listId]: 1 })).toEqual({
-      lists: [{ version: 2, list: row(listId, 'Courses', { deletedAt }) }],
+      lists: [received(2, row(listId, 'Courses', { deletedAt }))],
       removed: [],
     });
   });
 
   // Après une sauvegarde restaurée, le serveur peut être en retard sur l'appareil.
-  test('plus haute que celle du serveur : rend la liste', async () => {
+  test('plus haute que celle du serveur : rend la liste entière', async () => {
     expect(await pull({ [listId]: 7 })).toEqual({
-      lists: [{ version: 1, list: row(listId, 'Courses') }],
+      lists: [received(1, row(listId, 'Courses'), true)],
       removed: [],
     });
   });
 });
 
 // L'appareil demande avec la version 0 une liste dont il veut l'état du serveur.
-test('la version 0 rend toujours la liste, vivante ou supprimée', async () => {
+test('la version 0 rend toujours la liste entière, vivante ou supprimée', async () => {
   expect(await pull({ [listId]: 0 })).toEqual({
-    lists: [{ version: 1, list: row(listId, 'Courses') }],
+    lists: [received(1, row(listId, 'Courses'), true)],
     removed: [],
   });
 
   await apply(ana, update(listId, { deletedAt }));
 
   expect(await pull({ [listId]: 0 })).toEqual({
-    lists: [{ version: 2, list: row(listId, 'Courses', { deletedAt }) }],
+    lists: [received(2, row(listId, 'Courses', { deletedAt }), true)],
     removed: [],
   });
 });

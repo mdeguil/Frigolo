@@ -9,6 +9,21 @@ import { syncClients } from './schema.ts';
 /** Une `Map` : un objet aurait aussi des clés comme `constructor`. */
 const tables = new Map<string, SyncedTable<ListRow>>([['lists', listsSync]]);
 
+type Refused = PushResponse['refused'][number];
+
+/** Le refus avec l'état actuel de sa ligne, dont la forme dépend de la table. */
+async function withRow(
+  tx: Transaction,
+  userId: string,
+  refusal: Omit<Refused, 'row'>,
+): Promise<Refused> {
+  const { table, rowId } = refusal;
+  if (table === 'lists') {
+    return { ...refusal, table, row: await listsSync.read(tx, userId, rowId) };
+  }
+  return { ...refusal, row: null };
+}
+
 /** Une liste changée par un envoi, et les comptes à prévenir. */
 export interface ListChange {
   id: string;
@@ -111,11 +126,8 @@ export function applyPush(
     }
 
     // L'état des lignes refusées est lu après tout le lot.
-    const refused: PushResponse['refused'] = [];
-    for (const refusal of refusals) {
-      const row = (await tables.get(refusal.table)?.read(tx, userId, refusal.rowId)) ?? null;
-      refused.push({ ...refusal, row });
-    }
+    const refused: Refused[] = [];
+    for (const refusal of refusals) refused.push(await withRow(tx, userId, refusal));
 
     const lastSeq = Math.max(client.lastSeq, ...sent);
     // Un envoi sans rien de nouveau est peut-être un ancien, arrivé en retard : l'écrire ferait

@@ -59,10 +59,10 @@ function refusal(
   return { seq, table: 'lists', rowId: id, reason, row: state };
 }
 
-const request: PullRequest = { protocol: 1, accountId: otherId, lists: { [id]: 1 } };
+const request: PullRequest = { protocol: SYNC_PROTOCOL, accountId: otherId, lists: { [id]: 1 } };
 
 function pulled({ version, name }: { version: number; name: string }): PullResponse {
-  return { lists: [{ version, list: row(name) }], removed: [] };
+  return { lists: [{ version, complete: false, list: row(name), items: [] }], removed: [] };
 }
 
 const removed: PullResponse = { lists: [], removed: [id] };
@@ -169,8 +169,13 @@ test('une réponse en retard est ignorée pour la liste qui a changé depuis', a
 
   await applyPullResponse(db, request, {
     lists: [
-      { version: 2, list: row('Vieux nom') },
-      { version: 1, list: { id: otherId, name: 'Jardin', createdAt, deletedAt: null } },
+      { version: 2, complete: false, list: row('Vieux nom'), items: [] },
+      {
+        version: 1,
+        complete: true,
+        list: { id: otherId, name: 'Jardin', createdAt, deletedAt: null },
+        items: [],
+      },
     ],
     removed: [],
   });

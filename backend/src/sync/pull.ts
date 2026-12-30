@@ -15,10 +15,16 @@ export function readPull(
 
       return {
         // Une version plus haute que la nôtre (sauvegarde restaurée) est aussi à remplacer.
-        lists: mine.filter(({ version, list }) => {
-          const knownVersion = known[list.id];
-          return knownVersion === undefined ? !list.deletedAt : knownVersion !== version;
-        }),
+        lists: mine
+          .filter(({ version, list }) => {
+            const knownVersion = known[list.id];
+            return knownVersion === undefined ? !list.deletedAt : knownVersion !== version;
+          })
+          .map(({ version, list }) => {
+            const knownVersion = known[list.id] ?? 0;
+            const complete = knownVersion === 0 || knownVersion > version;
+            return { version, complete, list, items: [] };
+          }),
         removed: Object.keys(known).filter((id) => !ids.has(id)),
       };
     },

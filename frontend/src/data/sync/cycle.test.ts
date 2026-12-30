@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import type { ListRow, PushRequest } from '@frigolo/shared';
+import { type ListRow, type PushRequest, SYNC_PROTOCOL } from '@frigolo/shared';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createFakeSyncServer, hold } from '../../../test/fake-sync-server';
@@ -78,7 +78,11 @@ describe('envoyer', () => {
     expect(server.pushes.map(({ entries }) => entries.length)).toEqual([100, 100, 50]);
     expect(server.pushes.flatMap(seqs)).toEqual(Array.from({ length: 250 }, (_, n) => n + 1));
     for (const request of server.pushes) {
-      expect(request).toMatchObject({ protocol: 1, accountId, clientId: entry(1).clientId });
+      expect(request).toMatchObject({
+        protocol: SYNC_PROTOCOL,
+        accountId,
+        clientId: entry(1).clientId,
+      });
     }
     expect(await db.outbox.count()).toBe(0);
   });
@@ -301,7 +305,9 @@ describe('recevoir', () => {
 
     await run();
 
-    expect(server.pulls).toEqual([{ protocol: 1, accountId, lists: { [id]: 3, [otherId]: 0 } }]);
+    expect(server.pulls).toEqual([
+      { protocol: SYNC_PROTOCOL, accountId, lists: { [id]: 3, [otherId]: 0 } },
+    ]);
   });
 
   test('n’annonce pas une liste créée juste après le dernier envoi', async () => {
@@ -324,7 +330,7 @@ describe('recevoir', () => {
   test('une liste créée ici, envoyée, puis supprimée ailleurs disparaît', async () => {
     await create(id);
     vi.spyOn(server, 'onPull').mockReturnValue({
-      lists: [{ version: 2, list: row({ deletedAt }) }],
+      lists: [{ version: 2, complete: true, list: row({ deletedAt }), items: [] }],
       removed: [],
     });
 
@@ -347,7 +353,10 @@ describe('recevoir', () => {
 
 test('deux cycles demandés en même temps passent l’un après l’autre', async () => {
   await create();
-  const received = hold({ lists: [{ version: 1, list: row() }], removed: [] });
+  const received = hold({
+    lists: [{ version: 1, complete: true, list: row(), items: [] }],
+    removed: [],
+  });
   vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
 
   const cycles = Promise.all([run(), run()]);

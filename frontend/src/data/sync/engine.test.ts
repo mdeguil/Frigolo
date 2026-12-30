@@ -232,7 +232,10 @@ describe('ce qui lance un cycle', () => {
 
   test('l’annonce de son propre envoi, reçue pendant le cycle, n’en lance pas un autre', async () => {
     const app = await openStarted();
-    const received = hold({ lists: [{ version: 1, list }], removed: [] });
+    const received = hold({
+      lists: [{ version: 1, complete: true, list, items: [] }],
+      removed: [],
+    });
     vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
     await app.create(listId);
     await vi.waitFor(() => expect(server.pulls).toHaveLength(1));
@@ -864,7 +867,10 @@ describe('le compte change', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const app = await openStarted();
     const former = app.database();
-    const received = hold({ lists: [{ version: 1, list }], removed: [] });
+    const received = hold({
+      lists: [{ version: 1, complete: true, list, items: [] }],
+      removed: [],
+    });
     vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
     comeOnline();
     await vi.waitFor(() => expect(server.pulls).toHaveLength(1));

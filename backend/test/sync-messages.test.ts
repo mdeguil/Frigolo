@@ -1,17 +1,24 @@
 /** Les limites des messages de `shared/`, qui n'a pas de tests à lui. */
 import { randomUUID } from 'node:crypto';
 import {
+  itemCreateSchema,
+  itemNameSchema,
+  itemQuantitySchema,
+  itemRowSchema,
+  itemUpdateSchema,
   listCreateSchema,
   listUpdateSchema,
   MAX_PUSH_ENTRIES,
   pushEntrySchema,
   pushRequestSchema,
+  pushResponseSchema,
+  SYNC_PROTOCOL,
 } from '@frigolo/shared';
 import { expect, test } from 'vitest';
 
 function request(seqs: number[]) {
   return {
-    protocol: 1,
+    protocol: SYNC_PROTOCOL,
     accountId: randomUUID(),
     clientId: randomUUID(),
     entries: seqs.map((seq) => ({
@@ -76,4 +83,70 @@ test('une date dont l’année commence par 00 est refusée', () => {
   expect(acceptsDate('0100-01-01T00:00:00Z')).toBe(true);
   expect(acceptsDate('0099-12-31T00:00:00Z')).toBe(false);
   expect(acceptsDate('0001-01-01T00:00:00Z')).toBe(false);
+});
+
+test('une quantité a de 0 à 50 caractères, sans les espaces de bord', () => {
+  const acceptsQuantity = (quantity: string) => itemQuantitySchema.safeParse(quantity).success;
+
+  expect(acceptsQuantity('')).toBe(true);
+  expect(acceptsQuantity('a'.repeat(50))).toBe(true);
+  expect(acceptsQuantity('a'.repeat(51))).toBe(false);
+  expect(itemQuantitySchema.parse(` ${'a'.repeat(50)} `)).toBe('a'.repeat(50));
+});
+
+test('le caractère nul est refusé dans le nom et la quantité d’un article', () => {
+  expect(itemNameSchema.safeParse('La\u0000it').success).toBe(false);
+  expect(itemQuantitySchema.safeParse('2\u0000L').success).toBe(false);
+});
+
+test('une modification d’article porte au moins un champ permis', () => {
+  const acceptsUpdate = (fields: unknown) => itemUpdateSchema.safeParse(fields).success;
+
+  expect(acceptsUpdate({ inCart: false })).toBe(true);
+  expect(acceptsUpdate({ quantity: '' })).toBe(true);
+  expect(acceptsUpdate({})).toBe(false);
+  expect(acceptsUpdate({ listId: randomUUID() })).toBe(false);
+  expect(acceptsUpdate({ inCart: undefined })).toBe(false);
+});
+
+test('la ligne d’un refus a la forme de sa table', () => {
+  const createdAt = '2026-12-29T08:30:00.000Z';
+  const list = { id: randomUUID(), name: 'Courses', createdAt, deletedAt: null };
+  const item = { ...list, listId: randomUUID(), name: 'Lait', quantity: '1 L', inCart: false };
+  const acceptsRefusal = (table: string, row: unknown) =>
+    pushResponseSchema.safeParse({
+      lastSeq: 1,
+      refused: [{ seq: 1, table, rowId: randomUUID(), reason: 'list-deleted', row }],
+    }).success;
+
+  expect(itemRowSchema.parse(item)).toEqual(item);
+  expect(acceptsRefusal('lists', list)).toBe(true);
+  expect(acceptsRefusal('items', item)).toBe(true);
+  expect(acceptsRefusal('items', null)).toBe(true);
+  expect(acceptsRefusal('items', list)).toBe(false);
+  expect(acceptsRefusal('inconnue', null)).toBe(true);
+  expect(acceptsRefusal('inconnue', list)).toBe(false);
+});
+
+// Le serveur refuse une requête de plus de 256 Ko.
+test(`${MAX_PUSH_ENTRIES} créations d’articles au plus lourd tiennent dans un envoi`, () => {
+  // Chaque caractère `\u0001` prend six octets en JSON.
+  const fields = {
+    listId: randomUUID(),
+    name: '\u0001'.repeat(200),
+    quantity: '\u0001'.repeat(50),
+    createdAt: '2026-12-29T08:30:00.000Z',
+  };
+  expect(itemCreateSchema.parse(fields)).toEqual(fields);
+
+  const message = request(seqs(MAX_PUSH_ENTRIES));
+  const entries = message.entries.map((entry) => ({
+    ...entry,
+    table: 'items',
+    op: 'create',
+    fields,
+  }));
+
+  expect(accepts({ ...message, entries })).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify({ ...message, entries }))).toBeLessThan(256 * 1024);
 });

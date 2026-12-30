@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { PushEntry } from '@frigolo/shared';
+import { type PushEntry, SYNC_PROTOCOL } from '@frigolo/shared';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../test/global-setup.ts';
@@ -51,7 +51,7 @@ function rename(seq: number, rowId: string, name: string) {
 
 async function push(user: { id: string }, entries: PushEntry[], clientId = device) {
   const result = await applyPush(db, user.id, {
-    protocol: 1,
+    protocol: SYNC_PROTOCOL,
     accountId: user.id,
     clientId,
     entries,
@@ -143,7 +143,7 @@ describe('suppression du compte', () => {
     await db.delete(user).where(eq(user.id, ana.id));
 
     const result = await applyPush(db, ana.id, {
-      protocol: 1,
+      protocol: SYNC_PROTOCOL,
       accountId: ana.id,
       clientId: device,
       entries: [create(1, listId, 'Courses')],
@@ -241,7 +241,7 @@ describe('refus', () => {
     const before = await readClient(device);
 
     const result = await applyPush(db, ben.id, {
-      protocol: 1,
+      protocol: SYNC_PROTOCOL,
       accountId: ben.id,
       clientId: device,
       entries: [create(2, randomUUID(), 'Pirate')],
