@@ -45,7 +45,10 @@ function show(path: string) {
     [
       {
         element: <ListsLayout />,
-        children: [{ path: '/' }, { path: '/lists/:listId', element: <ListPage /> }],
+        children: [
+          { path: '/', element: null },
+          { path: '/lists/:listId', element: <ListPage /> },
+        ],
       },
     ],
     { initialEntries: [path] },
@@ -57,6 +60,15 @@ function show(path: string) {
 const title = (name: string) => screen.findByRole('heading', { level: 1, name });
 // `fireEvent.click`, sans position comme le clavier : sinon deux boutons seraient « au même endroit ».
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+/** La base change avant que l'écriture rende la main : l'écran la relit entre les deux. */
+function delayWrites() {
+  const request = navigator.locks.request.bind(navigator.locks) as (...args: unknown[]) => unknown;
+  vi.spyOn(navigator.locks, 'request').mockImplementation((async (...args: unknown[]) => {
+    await request(...args);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }) as never);
+}
 
 /** Le focus arrive juste après l'affichage. */
 const expectFocus = async (name: string) => {
@@ -189,12 +201,7 @@ test('supprimée ici : arrive sur « Mes listes » sans voir « n’existe plus 
     if (document.body.textContent?.includes("Cette liste n'existe plus.")) seen();
   });
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-  // La base change avant que l'écriture rende la main : l'écran la relit entre les deux.
-  const request = navigator.locks.request.bind(navigator.locks) as (...args: unknown[]) => unknown;
-  vi.spyOn(navigator.locks, 'request').mockImplementation((async (...args: unknown[]) => {
-    await request(...args);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }) as never);
+  delayWrites();
 
   click('Options de la liste');
   click('Supprimer la liste');
@@ -207,6 +214,22 @@ test('supprimée ici : arrive sur « Mes listes » sans voir « n’existe plus 
   expect((await db.lists.get(courses))?.deletedAt).not.toBeNull();
   // Retour en arrière : pas de retour sur la liste supprimée.
   expect(router.state.historyAction).toBe('REPLACE');
+});
+
+test('une suppression qui finit après l’ouverture d’une autre liste y laisse la personne', async () => {
+  await addLists();
+  const router = show(`/lists/${courses}`);
+  await title('Courses');
+  delayWrites();
+  click('Options de la liste');
+  click('Supprimer la liste');
+  click('Supprimer');
+
+  await act(() => router.navigate(`/lists/${garden}`));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+  expect((await db.lists.get(courses))?.deletedAt).not.toBeNull();
+  expect(router.state.location.pathname).toBe(`/lists/${garden}`);
 });
 
 test('ignore un second appui au même endroit, sur tout l’écran', async () => {

@@ -14,7 +14,10 @@ export const router = createBrowserRouter([
         children: [
           {
             element: <ListsLayout />,
-            children: [{ path: '/' }, { path: '/lists/:listId', element: <ListPage /> }],
+            children: [
+              { path: '/', element: null },
+              { path: '/lists/:listId', element: <ListPage /> },
+            ],
           },
           { path: '/account', element: <AccountPage /> },
         ],

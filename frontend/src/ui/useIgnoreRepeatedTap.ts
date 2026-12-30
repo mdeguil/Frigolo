@@ -20,9 +20,12 @@ export function useIgnoreRepeatedTap(): { onClickCapture: (event: MouseEvent) =>
   const last = useRef<Tap>(undefined);
 
   function onClickCapture(event: MouseEvent) {
-    // Le clavier : pas de position.
-    if (event.detail === 0) return;
     const { clientX: x, clientY: y, target } = event;
+    // Pas de position : le clavier, ou dans WebKit le clic relayé à la case, qui n'est alors plus attendu.
+    if (event.detail === 0) {
+      if (last.current?.labelled === target) last.current.labelled = null;
+      return;
+    }
     // `performance.now()` ne recule jamais, contrairement à l'horloge de l'appareil.
     const time = performance.now();
     const previous = last.current;
@@ -39,7 +42,9 @@ export function useIgnoreRepeatedTap(): { onClickCapture: (event: MouseEvent) =>
       return;
     }
     const label = target instanceof Element ? target.closest('label') : null;
-    last.current = { time, x, y, labelled: label?.control ?? null };
+    const control = label?.control ?? null;
+    // Touchée elle-même, une case placée dans son étiquette ne recevra pas de second clic.
+    last.current = { time, x, y, labelled: control === target ? null : control };
   }
 
   return { onClickCapture };

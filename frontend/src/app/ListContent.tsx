@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ListHeader, type ListItem, useList } from '@/features/lists';
 import { Button } from '@/ui/Button';
@@ -10,6 +10,14 @@ export function ListContent({ listId }: { listId: string }) {
   const title = useRef<HTMLHeadingElement>(null);
   /** Pendant sa suppression ici, la liste reste à l'écran : « n'existe plus » ne passe pas. */
   const [deleting, setDeleting] = useState<ListItem | null>(null);
+  /** La suppression peut finir après que la personne a ouvert un autre écran : elle y reste. */
+  const isShown = useRef(false);
+  useEffect(() => {
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
 
   if (state.status === 'loading') {
     return (
@@ -37,7 +45,9 @@ export function ListContent({ listId }: { listId: string }) {
             list={list}
             titleRef={title}
             onDeleting={(isDeleting) => setDeleting(isDeleting ? list : null)}
-            onDeleted={() => navigate('/', { replace: true })}
+            onDeleted={() => {
+              if (isShown.current) navigate('/', { replace: true });
+            }}
           />
           {/* Les articles (`ItemsSection`) se placent ici. */}
         </>

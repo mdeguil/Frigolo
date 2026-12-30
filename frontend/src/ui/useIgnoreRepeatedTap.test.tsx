@@ -15,6 +15,11 @@ function Screen() {
         <span>Lait</span>
       </label>
       <input type="checkbox" id="case" />
+      {/* La case dans son étiquette. */}
+      <label>
+        <input type="checkbox" aria-label="Pain" />
+        <span>Pain</span>
+      </label>
     </div>
   );
 }
@@ -102,11 +107,11 @@ test('un appui sur une étiquette et le clic qu’il envoie à la case ne compte
   const chromium = createEvent.click(label, { clientX: 5, clientY: 5, detail: 1 });
   chromium.preventDefault(); // sans le clic automatique de jsdom
   fireEvent(label, chromium);
-  expect(tap(screen.getByRole('checkbox'), 5, 5)).toBe(true);
+  expect(tap(screen.getByRole('checkbox', { name: 'Lait' }), 5, 5)).toBe(true);
   expect(clicked.mock.calls).toEqual([['SPAN'], ['INPUT']]);
 
   // Un appui de plus sur la case, lui, est ignoré.
-  expect(tap(screen.getByRole('checkbox'), 5, 5)).toBe(false);
+  expect(tap(screen.getByRole('checkbox', { name: 'Lait' }), 5, 5)).toBe(false);
 });
 
 test('un second appui sur une étiquette ne change pas la case', () => {
@@ -114,5 +119,30 @@ test('un second appui sur une étiquette ne change pas la case', () => {
   tap(label);
   tap(label);
 
-  expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Lait' }).checked).toBe(true);
+});
+
+const bread = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Pain' });
+
+test.each([
+  ['la case', () => bread()],
+  ['le texte', () => screen.getByText('Pain')],
+])('case dans son étiquette : un appui sur %s la coche une fois, un double aussi', (_, target) => {
+  tap(target());
+  expect(bread().checked).toBe(true);
+
+  tap(target());
+
+  expect(bread().checked).toBe(true);
+});
+
+test('après un clic relayé sans `detail` (WebKit), un appui sur la case à côté est ignoré', () => {
+  const label = screen.getByText('Lait');
+  const first = createEvent.click(label, { clientX: 100, clientY: 100, detail: 1 });
+  first.preventDefault(); // sans le clic automatique de jsdom
+  fireEvent(label, first);
+  const box = screen.getByRole('checkbox', { name: 'Lait' });
+  tap(box, 100, 100, 0);
+
+  expect(tap(box, 119, 100)).toBe(false);
 });
