@@ -1,10 +1,10 @@
-import type { RefusalReason } from '@frigolo/shared';
 import { useLayoutEffect, useRef } from 'react';
+import type { RefusedChange } from '@/data/local-database';
 import { Button } from '@/ui/Button';
 import { dismissRefusedChange } from '../mutations';
 
 interface RefusedChangeItemProps {
-  change: { id: number; label: string; reason: RefusalReason };
+  change: RefusedChange;
   canDismiss: () => boolean;
   /** Le message quitte la page. */
   onLeft: () => void;
@@ -56,11 +56,28 @@ export function RefusedChangeItem({
   );
 }
 
-function describeRefusal({ label, reason }: RefusedChangeItemProps['change']) {
+/** Au-delà, le message ne se lirait plus. */
+const MAX_NAMES = 10;
+
+function describeRefusal({ label, reason, items = [] }: RefusedChange): string {
+  const lost = items.length > 0 && `Articles non gardés\u00a0: ${listNames(items)}.`;
   // Sans nom, rien à citer.
-  if (!label) return "Une modification n'a pas pu être enregistrée.";
-  if (reason === 'not-found') {
-    return `«\u00a0${label}\u00a0» n'existe plus, ou tu n'y as plus accès. Ta modification n'a pas été gardée.`;
+  if (!label) {
+    return lost
+      ? `Une liste n'existe plus. ${lost}`
+      : "Une modification n'a pas pu être enregistrée.";
   }
-  return `Une modification de «\u00a0${label}\u00a0» n'a pas pu être enregistrée.`;
+  const name = `«\u00a0${label}\u00a0»`;
+  if (reason === 'not-found') {
+    return `${name} n'existe plus, ou tu n'y as plus accès. ${lost || "Ta modification n'a pas été gardée."}`;
+  }
+  if (reason === 'list-deleted' && lost) return `${name} a été supprimée. ${lost}`;
+  const refused = `Une modification de ${name} n'a pas pu être enregistrée.`;
+  return lost ? `${refused} ${lost}` : refused;
+}
+
+function listNames(names: string[]): string {
+  const shown = names.slice(0, MAX_NAMES).join(', ');
+  const others = names.length - MAX_NAMES;
+  return others > 0 ? `${shown} et ${others} autre${others > 1 ? 's' : ''}` : shown;
 }

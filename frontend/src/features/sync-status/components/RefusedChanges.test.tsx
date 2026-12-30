@@ -1,10 +1,14 @@
 // Sans `indexedDB`, `liveQuery` ne lance aucune lecture, même simulée.
 import 'fake-indexeddb/auto';
-import type { RefusalReason } from '@frigolo/shared';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { eraseLocalDatabase, NO_LIMIT, openLocalDatabase } from '@/data/local-database';
+import {
+  eraseLocalDatabase,
+  NO_LIMIT,
+  openLocalDatabase,
+  type RefusedChange,
+} from '@/data/local-database';
 import { dismissRefusedChange } from '../mutations';
 import { getRefusedChanges } from '../queries';
 import { RefusedChanges } from './RefusedChanges';
@@ -13,13 +17,7 @@ import { RefusedChanges } from './RefusedChanges';
 vi.mock('../mutations', () => ({ dismissRefusedChange: vi.fn() }));
 vi.mock('../queries', () => ({ getRefusedChanges: vi.fn() }));
 
-interface Refusal {
-  id: number;
-  label: string;
-  reason: RefusalReason;
-}
-
-let refused: Refusal[] = [];
+let refused: RefusedChange[] = [];
 
 beforeEach(() => {
   const db = openLocalDatabase('ana');
@@ -41,7 +39,7 @@ afterEach(async () => {
   await eraseLocalDatabase('ana', NO_LIMIT);
 });
 
-async function show(...changes: Refusal[]) {
+async function show(...changes: RefusedChange[]) {
   refused = changes;
   const onEmptied = vi.fn();
   render(<RefusedChanges onEmptied={onEmptied} />);
@@ -78,6 +76,41 @@ test('dit chaque refus selon son motif, et sans nom quand il n’y en a pas', as
     "Une modification n'a pas pu être enregistrée.",
   ]);
   expect(buttons()).toHaveLength(5);
+});
+
+test('une liste perdue nomme les articles qui n’ont pas été gardés', async () => {
+  const items = ['Lait', 'Farine'];
+  await show(
+    { ...gone, id: 1, reason: 'list-deleted', items },
+    { ...gone, id: 2, items: ['Lait'] },
+    { ...gone, id: 3, reason: 'invalid', items },
+    { ...unnamed, id: 4, items },
+    { ...unnamed, id: 5, reason: 'list-deleted', items: ['Lait'] },
+    { ...gone, id: 6, reason: 'list-deleted' },
+  );
+
+  expect(messages()).toEqual([
+    '« Courses » a été supprimée. Articles non gardés : Lait, Farine.',
+    "« Courses » n'existe plus, ou tu n'y as plus accès. Articles non gardés : Lait.",
+    "Une modification de « Courses » n'a pas pu être enregistrée. Articles non gardés : Lait, Farine.",
+    "Une liste n'existe plus. Articles non gardés : Lait, Farine.",
+    "Une liste n'existe plus. Articles non gardés : Lait.",
+    "Une modification de « Courses » n'a pas pu être enregistrée.",
+  ]);
+});
+
+test.each([
+  { count: 10, end: 'Article 9, Article 10.' },
+  { count: 11, end: 'Article 9, Article 10 et 1 autre.' },
+  { count: 150, end: 'Article 9, Article 10 et 140 autres.' },
+])('$count articles perdus : dix noms au plus', async ({ count, end }) => {
+  const items = Array.from({ length: count }, (_, index) => `Article ${index + 1}`);
+  await show({ ...gone, reason: 'list-deleted', items });
+
+  const [message] = messages();
+  expect(message).toContain('Articles non gardés : Article 1, Article 2, ');
+  expect(message?.endsWith(end)).toBe(true);
+  expect(message).not.toContain('Article 11');
 });
 
 test('n’affiche rien sans refus', async () => {
