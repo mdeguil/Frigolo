@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { signOut } from '@/data/account';
 import { settlePendingChanges } from '@/data/sync';
 import { SignOut } from './SignOut';
@@ -84,6 +84,49 @@ test.each([
   await click('Se déconnecter quand même');
 
   expect(signOut).toHaveBeenCalledExactlyOnceWith('ana', count);
+});
+
+describe('une modification refusée pendant le dernier envoi', () => {
+  const refused =
+    "Une modification n'a pas pu être enregistrée. Lis le message en haut de l'écran, puis déconnecte-toi.";
+
+  /** Plus long que le temps où un second appui est ignoré. */
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 550));
+
+  test('arrête la déconnexion, le dit et rend le focus ; un second appui déconnecte', async () => {
+    let finish = (_result: 'refused') => {};
+    vi.mocked(settlePendingChanges).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await click('Se déconnecter');
+    // Comme un navigateur : un bouton désactivé perd le focus.
+    act(() => button('Se déconnecter').blur());
+
+    await act(async () => finish('refused'));
+
+    expect(screen.getByRole('alert').textContent).toBe(refused);
+    expect(signOut).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(button('Se déconnecter'));
+
+    await pause();
+    await click('Se déconnecter');
+    expect(signOut).toHaveBeenCalledExactlyOnceWith('ana', 0);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('un double appui ne déconnecte pas avant d’avoir pu lire le message', async () => {
+    vi.mocked(settlePendingChanges).mockResolvedValueOnce('refused');
+
+    await click('Se déconnecter');
+    await screen.findByText(refused);
+    await click('Se déconnecter');
+
+    expect(settlePendingChanges).toHaveBeenCalledOnce();
+    expect(signOut).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe(refused);
+  });
 });
 
 test('« Annuler » garde tout et rend le focus', async () => {
