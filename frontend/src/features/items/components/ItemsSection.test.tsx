@@ -391,10 +391,35 @@ test('le repère n’apparaît sur un nouvel article que si l’envoi tarde', as
   expect(screen.getByText('Pas encore envoyé')).toBeTruthy();
 });
 
+const tap = (name: string) =>
+  fireEvent.click(screen.getByText(name), { detail: 1, clientX: 50, clientY: 50 });
+
+test.each([
+  ['le titre du panier', () => screen.getByRole('heading', { level: 2 })],
+  ['le vide sous la liste', () => document.body],
+])('un appui commencé sur %s ne coche pas la ligne arrivée dessous', async (_, start) => {
+  const change = await showLive([milk, item('Œufs', { inCart: true }), bread]);
+
+  fireEvent.pointerDown(start());
+  await change({ items: [item('Œufs', { inCart: true }), bread] });
+  tap('Œufs');
+
+  expect(setInCart).not.toHaveBeenCalled();
+  expect(box('Œufs').checked).toBe(true);
+});
+
+test('après un appui fini ailleurs, un lecteur d’écran coche toujours', async () => {
+  await show([milk]);
+  await userEvent.click(newName());
+
+  // Un lecteur d'écran clique sans début d'appui.
+  tap('Lait');
+
+  expect(box('Lait').checked).toBe(true);
+});
+
 test('un appui commencé sur une ligne ne coche pas celle qui a pris sa place', async () => {
   const change = await showLive([milk, bread]);
-  const tap = (name: string) =>
-    fireEvent.click(screen.getByText(name), { detail: 1, clientX: 50, clientY: 50 });
 
   fireEvent.pointerDown(screen.getByText('Lait'));
   // Supprimé ailleurs pendant l'appui : « Pain » remonte sous le doigt.

@@ -134,11 +134,11 @@ test('rien ne bouge pendant un appui', async () => {
 
   change({ items: [item('lait', true), item('pain')] });
   await wait(950);
-  document.dispatchEvent(new Event('pointerdown'));
+  document.dispatchEvent(new PointerEvent('pointerdown', { button: 0 }));
   await wait(5_000);
   expect(places()).toEqual(['lait pain', '']);
 
-  document.dispatchEvent(new Event('pointerup'));
+  document.dispatchEvent(new PointerEvent('pointerup'));
   await wait(999);
   expect(places()).toEqual(['lait pain', '']);
   await wait(1);
@@ -146,8 +146,19 @@ test('rien ne bouge pendant un appui', async () => {
 
   // Un appui devenu défilement ne se relâche pas : il est annulé.
   change({ items: [item('lait'), item('pain')] });
-  document.dispatchEvent(new Event('pointerdown'));
-  document.dispatchEvent(new Event('pointercancel'));
+  document.dispatchEvent(new PointerEvent('pointerdown', { button: 0 }));
+  document.dispatchEvent(new PointerEvent('pointercancel'));
   await wait(1_000);
   expect(places()).toEqual(['lait pain', '']);
+});
+
+test('un clic droit n’arrête pas l’attente : son menu peut avaler la fin de l’appui', async () => {
+  const { change, places } = show([item('lait'), item('pain')]);
+
+  change({ items: [item('lait', true), item('pain')] });
+  await wait(500);
+  document.dispatchEvent(new PointerEvent('pointerdown', { button: 2 }));
+  await wait(500);
+
+  expect(places()).toEqual(['pain', 'lait']);
 });

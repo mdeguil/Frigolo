@@ -191,6 +191,8 @@ test("une modification ajoutée ailleurs pendant l'abandon n'est pas perdue", as
   await other.reload();
   await expect(other.getByText(/^3 modifications/)).toBeVisible();
 
+  // Le temps de lire la nouvelle question : un second appui immédiat au même endroit est ignoré.
+  await page.waitForTimeout(500);
   await abandon.click();
   // L'autre onglet suit : la question disparaît, puis le nouveau compte.
   await expect(other.getByText(/^3 modifications/)).toBeHidden();

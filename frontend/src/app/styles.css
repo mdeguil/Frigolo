@@ -27,8 +27,9 @@
   --spacing-safe-bottom: env(safe-area-inset-bottom, 0px);
   /* Marge basse d'un écran. Une barre collée en bas la reprend pour aller jusqu'au bord. */
   --spacing-page-bottom: calc(1.5rem + var(--spacing-safe-bottom));
-  /* Hauteur de la barre d'ajout, avec un message d'erreur : ce qui défile s'arrête au-dessus. */
-  --spacing-add-bar: calc(10rem + var(--spacing-safe-bottom));
+  /* Un peu plus que la barre d'ajout avec ses deux messages d'erreur, sur un écran de 320 px : une ligne
+     qui se montre ou prend le focus s'arrête au-dessus. */
+  --spacing-add-bar: calc(14rem + var(--spacing-safe-bottom));
 }
 
 @layer base {

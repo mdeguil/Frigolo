@@ -1,7 +1,9 @@
-import type { BrowserContext, Page } from '@playwright/test';
+import type { PushRequest } from '@frigolo/shared';
+import type { Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import {
   addItem,
+  addItemElsewhere,
   deleteItemElsewhere,
   inCart,
   isUncovered,
@@ -101,16 +103,34 @@ for (const { device, viewport } of sizes) {
       await openNewList(page, []);
       for (let index = 1; index <= 40; index += 1) {
         await addItem(page, `Article ${index} fin`);
-        await expect.poll(() => isUncovered(itemBox(page, `Article ${index} fin`))).toBe(true);
+        await expect.poll(() => isUncovered(itemRow(page, `Article ${index} fin`))).toBe(true);
       }
       await expect(nameField(page)).toBeInViewport({ ratio: 1 });
 
       // Du haut vers le bas, au clavier.
-      await itemBox(page, 'Article 1 fin').focus();
-      for (let index = 2; index <= 40; index += 1) {
-        await page.keyboard.press('Tab');
-        await expect(itemBox(page, `Article ${index} fin`)).toBeFocused();
-        await expect.poll(() => isUncovered(itemBox(page, `Article ${index} fin`))).toBe(true);
+      const tabThrough = async (count: number) => {
+        await itemBox(page, 'Article 1 fin').focus();
+        for (let index = 2; index <= count; index += 1) {
+          await page.keyboard.press('Tab');
+          await expect(itemBox(page, `Article ${index} fin`)).toBeFocused();
+          await expect.poll(() => isUncovered(itemRow(page, `Article ${index} fin`))).toBe(true);
+        }
+      };
+      await tabThrough(40);
+
+      // Les messages d'erreur agrandissent la barre, plus encore sur un écran étroit.
+      await page.evaluate(() => {
+        IDBObjectStore.prototype.add = () => {
+          throw new DOMException('plein', 'QuotaExceededError');
+        };
+      });
+      await nameField(page).fill('Farine');
+      await nameField(page).press('Enter');
+      await itemBox(page, 'Article 40 fin').click();
+      await expect(page.getByRole('alert')).toHaveCount(2);
+      for (const width of [viewport.width, 320]) {
+        await page.setViewportSize({ ...viewport, width });
+        await tabThrough(25);
       }
     });
 
@@ -160,6 +180,54 @@ for (const { device, viewport } of sizes) {
       await expect(inCart(page)).toHaveCount(1);
       await expect(inCart(page)).toBeChecked();
       expect(await savedInCart(page)).toEqual(['Lait']);
+    });
+
+    test('un double appui sur « J’ai compris » ne coche pas l’article monté dessous', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, ['Lait', 'Pain', 'Sel']);
+      await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+      // Le serveur ne refuse pas sur commande : sa réponse est remplacée.
+      await page.route('**/api/sync/push', (route) => {
+        const { entries } = route.request().postDataJSON() as PushRequest;
+        const refused = entries.map(({ seq, table, rowId }) => ({
+          seq,
+          table,
+          rowId,
+          reason: 'invalid',
+          row: null,
+        }));
+        return route.fulfill({ json: { lastSeq: entries.at(-1)?.seq, refused } });
+      });
+      await nameField(page).fill('Farine');
+      await nameField(page).press('Enter');
+      const understood = page.getByRole('button', { name: "J'ai compris" });
+      const button = await understood.boundingBox({ timeout: 5_000 });
+      if (!button) throw new Error('Message invisible.');
+      const x = button.x + button.width / 2;
+      const y = button.y + button.height / 2;
+      await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(3);
+      // Un cochage de trop doit se voir, et non être refusé à son tour.
+      await page.unroute('**/api/sync/push');
+
+      const tap = () => (device === 'PC' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y));
+      await tap();
+      await expect(understood).toHaveCount(0);
+      await tap();
+
+      // Rien n'arrive : il faut laisser le temps à un cochage de trop.
+      await page.waitForTimeout(300);
+      await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
+      expect(await savedInCart(page)).toEqual([]);
+      // Un article est bien monté à la place du bouton.
+      const under = await page.evaluate(
+        ([left = 0, top = 0]) => document.elementFromPoint(left, top)?.closest('main li label'),
+        [x, y],
+      );
+      expect(under).not.toBeNull();
     });
 
     test('deux appuis à 120 ms sur le premier et le troisième cochent ces deux-là', async ({
@@ -226,7 +294,7 @@ for (const { device, viewport } of sizes) {
         }
       }
       await addItem(page, 'Sel');
-      await expect.poll(() => isUncovered(itemBox(page, 'Sel'))).toBe(true);
+      await expect.poll(() => isUncovered(itemRow(page, 'Sel'))).toBe(true);
     });
 
     test('sans rien pouvoir envoyer : ajouter, cocher, décocher, recharger et relire', async ({
@@ -359,42 +427,83 @@ test('sur un appareil lent, la case suit l’appui sans attendre la base, et ne 
   expect(frames).toEqual(['', 'Lait', 'Lait Sel']);
 });
 
-/** Un doigt dans Chromium. WebKit ne se pilote qu'à la souris. */
-async function press(page: Page, context: BrowserContext, browserName: string, name: string) {
-  const { x, y } = await middleOf(page, name);
+/** Pose un doigt dans Chromium. WebKit ne se pilote qu'à la souris. Rend de quoi le lever. */
+async function press(page: Page, browserName: string, x: number, y: number) {
   if (browserName !== 'chromium') {
     await page.mouse.move(x, y);
     await page.mouse.down();
     return () => page.mouse.up();
   }
-  const cdp = await context.newCDPSession(page);
+  const cdp = await page.context().newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   return () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
-test('un article supprimé ailleurs pendant l’appui : celui qui monte sous le doigt n’est pas coché', async ({
-  page,
-  context,
-  browserName,
-  signIn,
-}) => {
-  await signIn(context);
-  await openNewList(page, ['Lait', 'Pain', 'Sel']);
-  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+// Doigt posé, un changement venu d'ailleurs amène dessous la ligne `arrived`.
+const movesUnderFinger = [
+  {
+    start: 'la première ligne',
+    arrived: 'Pain',
+    move: (page: Page) => deleteItemElsewhere(page, 'Lait'),
+  },
+  {
+    start: 'le titre du panier',
+    arrived: 'Sel',
+    move: (page: Page) => deleteItemElsewhere(page, 'Lait'),
+  },
+  {
+    start: 'le vide sous la liste',
+    arrived: 'Thé',
+    move: (page: Page) => addItemElsewhere(page, 'Œufs', 'Lait'),
+  },
+];
 
-  const release = await press(page, context, browserName, 'Lait');
-  await deleteItemElsewhere(page, 'Lait');
-  await expect(itemBox(page, 'Lait')).toHaveCount(0);
-  await release();
+for (const { start, arrived, move } of movesUnderFinger) {
+  test(`un appui commencé sur ${start} ne change pas la ligne arrivée sous le doigt`, async ({
+    page,
+    context,
+    browserName,
+    signIn,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(context);
+    await openNewList(page, ['Lait', 'Pain', 'Sel', 'Thé']);
+    await itemBox(page, 'Sel').click();
+    await itemBox(page, 'Thé').click();
+    await expect(inCart(page)).toHaveCount(2);
+    await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+    const title = await page.getByRole('heading', { name: 'Dans le panier (2)' }).boundingBox();
+    const last = await itemRow(page, 'Thé').boundingBox();
+    if (!title || !last) throw new Error('Panier invisible.');
+    const x = title.x + title.width / 2;
+    const starts: Record<string, number> = {
+      'la première ligne': (await middleOf(page, 'Lait')).y,
+      'le titre du panier': title.y + 8,
+      'le vide sous la liste': last.y + last.height + 12,
+    };
+    const y = starts[start] ?? 0;
 
-  // Rien n'arrive : il faut laisser le temps à un cochage de trop.
-  await page.waitForTimeout(300);
-  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
-  expect(await savedInCart(page)).toEqual([]);
+    const release = await press(page, browserName, x, y);
+    await move(page);
+    const underFinger = () =>
+      page.evaluate(
+        ([left = 0, top = 0]) =>
+          document.elementFromPoint(left, top)?.closest('main li')?.textContent?.trim(),
+        [x, y],
+      );
+    await expect.poll(underFinger).toBe(arrived);
+    await release();
 
-  await itemBox(page, 'Pain').click();
-  await expect(itemBox(page, 'Pain')).toBeChecked();
-});
+    // Rien n'arrive : il faut laisser le temps à un cochage de trop.
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(2);
+    expect(await savedInCart(page)).toEqual(['Sel', 'Thé']);
+
+    await page.waitForTimeout(500);
+    await itemBox(page, 'Pain').click();
+    await expect(itemBox(page, 'Pain')).toBeChecked();
+  });
+}
 
 test('au clavier, le focus passe à la ligne voisine, puis au titre', async ({
   page,

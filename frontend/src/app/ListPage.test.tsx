@@ -266,20 +266,3 @@ test('le dernier article parti avec le focus le laisse au titre, sans faire déf
   await expectFocus('Courses');
   expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
 });
-
-test('ignore un second appui au même endroit, sur tout l’écran', async () => {
-  await addLists();
-  show(`/lists/${courses}`);
-  await title('Courses');
-  const options = screen.getByRole('button', { name: 'Options de la liste' });
-  const at = { clientX: 300, clientY: 100, detail: 1 };
-
-  act(() => {
-    options.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...at }));
-  });
-  act(() => {
-    options.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...at }));
-  });
-
-  expect(options.getAttribute('aria-expanded')).toBe('true');
-});

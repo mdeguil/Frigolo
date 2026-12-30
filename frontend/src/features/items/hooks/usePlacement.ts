@@ -71,13 +71,17 @@ export function usePlacement(items: Item[], heldId?: string): { toTake: Item[]; 
         );
       }, MOVE_DELAY);
     };
+    // Le menu d'un clic droit peut avaler la fin de l'appui : l'attente ne reprendrait pas.
+    const hold = ({ button }: PointerEvent) => {
+      if (button === 0) stop();
+    };
     wait();
-    document.addEventListener('pointerdown', stop);
+    document.addEventListener('pointerdown', hold);
     document.addEventListener('pointerup', wait);
     document.addEventListener('pointercancel', wait);
     return () => {
       stop();
-      document.removeEventListener('pointerdown', stop);
+      document.removeEventListener('pointerdown', hold);
       document.removeEventListener('pointerup', wait);
       document.removeEventListener('pointercancel', wait);
     };

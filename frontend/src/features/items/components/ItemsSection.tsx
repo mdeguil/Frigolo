@@ -27,7 +27,8 @@ export function ItemsSection({ listId, onFocusLost }: ItemsSectionProps) {
   const { items, check, hasFailed } = useChecks(isReady ? state.data : NO_ITEMS);
   const { toTake, inCart } = usePlacement(items);
   const handleRowRemoved = useNeighbourFocus([toTake, inCart], onFocusLost);
-  const wholeTap = useWholeTap();
+  const rows = useRef<HTMLDivElement>(null);
+  useWholeTap(rows);
   const cartTitleId = useId();
 
   /** Les articles déjà montrés : passé dans le panier, une ligne n'est pas nouvelle. */
@@ -74,7 +75,7 @@ export function ItemsSection({ listId, onFocusLost }: ItemsSectionProps) {
       )}
       {isReady && (
         <>
-          <div {...wholeTap} className="flex flex-col gap-6">
+          <div ref={rows} className="flex flex-col gap-6">
             {items.length === 0 && <p className="text-ink-muted">Aucun article pour l'instant.</p>}
             {toTake.length > 0 && (
               <ul aria-label="À prendre" className={itemsStyle}>

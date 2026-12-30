@@ -1,5 +1,5 @@
 /** Les articles de la liste ouverte, tels qu'une personne s'en sert. */
-import { SYNC_PROTOCOL } from '@frigolo/shared';
+import { type PushEntry, SYNC_PROTOCOL } from '@frigolo/shared';
 import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures';
 import { accountDatabases, readTable } from './local-database';
@@ -44,19 +44,42 @@ export async function savedInCart(page: Page) {
   return items.flatMap(({ name, inCart }) => (inCart ? [name] : [])).sort();
 }
 
-/** Entièrement dans l'écran, et sous rien d'autre : la barre d'ajout pourrait la cacher. */
-export function isUncovered(box: Locator) {
-  return box.evaluate((element) => {
+/** Entièrement dans l'écran, et sous rien d'autre : la barre d'ajout pourrait le cacher. */
+export function isUncovered(part: Locator) {
+  return part.evaluate((element) => {
     const { left, right, top, bottom } = element.getBoundingClientRect();
-    return [top + 2, bottom - 2].every(
-      (y) => document.elementFromPoint((left + right) / 2, y) === element,
+    return [top + 2, bottom - 2].every((y) =>
+      element.contains(document.elementFromPoint((left + right) / 2, y)),
     );
   });
 }
 
+interface SavedItem {
+  id: string;
+  listId: string;
+  name: string;
+}
+
 /** Supprime un article comme le ferait un autre appareil du même compte. */
 export async function deleteItemElsewhere(page: Page, name: string) {
-  const items = (await readTable(page, 'items')) as { id: string; name: string }[];
+  const items = (await readTable(page, 'items')) as SavedItem[];
+  const item = items.find((saved) => saved.name === name);
+  if (!item) throw new Error('Article absent de la base.');
+  const fields = { deletedAt: new Date().toISOString() };
+  await pushElsewhere(page, { seq: 1, table: 'items', rowId: item.id, op: 'update', fields });
+}
+
+/** Ajoute un article à la liste d'un autre, depuis un autre appareil du même compte. */
+export async function addItemElsewhere(page: Page, name: string, neighbour: string) {
+  const items = (await readTable(page, 'items')) as SavedItem[];
+  const item = items.find((saved) => saved.name === neighbour);
+  if (!item) throw new Error('Article absent de la base.');
+  const fields = { listId: item.listId, name, quantity: '', createdAt: new Date().toISOString() };
+  const rowId = crypto.randomUUID();
+  await pushElsewhere(page, { seq: 1, table: 'items', rowId, op: 'create', fields });
+}
+
+async function pushElsewhere(page: Page, entry: PushEntry) {
   const [database = ''] = await accountDatabases(page);
   const response = await page.request.post('/api/sync/push', {
     headers: { origin: new URL(page.url()).origin },
@@ -64,15 +87,7 @@ export async function deleteItemElsewhere(page: Page, name: string) {
       protocol: SYNC_PROTOCOL,
       accountId: database.replace('frigolo-', ''),
       clientId: crypto.randomUUID(),
-      entries: [
-        {
-          seq: 1,
-          table: 'items',
-          rowId: items.find((item) => item.name === name)?.id,
-          op: 'update',
-          fields: { deletedAt: new Date().toISOString() },
-        },
-      ],
+      entries: [entry],
     },
   });
   expect(await response.json()).toEqual({ lastSeq: 1, refused: [] });
