@@ -2,7 +2,12 @@
 import { announcementSchema } from '@frigolo/shared';
 import { liveQuery } from 'dexie';
 import { getAccountState, refreshAccount, subscribeToAccount } from '../account';
-import { countPendingChanges, findLocalDatabase, type LocalDatabase } from '../local-database';
+import {
+  countPendingChanges,
+  findLocalDatabase,
+  type LocalDatabase,
+  readLastRefusal,
+} from '../local-database';
 import { startTimeout } from '../start-timeout';
 import { runCycle, sendPendingChanges, showSignedOut } from './cycle';
 
@@ -74,22 +79,35 @@ export function startSync(): () => void {
 
 /**
  * Tente un dernier envoi, 10 s au plus, annoncé par `onSending` s'il y a quelque chose à envoyer. Rend le
- * nombre de modifications restantes, ou `null` si la file est illisible.
+ * nombre de modifications restantes, ou `null` si la base est illisible. `'refused'` : plus rien n'attend, mais
+ * un refus vient d'arriver, et effacer la base effacerait son message.
  */
-export async function settlePendingChanges(onSending: () => void): Promise<number | null> {
+export async function settlePendingChanges(
+  onSending: () => void,
+): Promise<number | null | 'refused'> {
   const state = getAccountState();
   if (state.status !== 'signed-in') return 0;
   const { id } = state.account;
-  const pendingCount = await countPendingChanges(id);
+  // Le refus d'abord : un cycle déjà commencé peut vider la file, avec un refus, juste avant le comptage.
+  const [lastRefusal, pendingCount] = await Promise.all([
+    readLastRefusal(id),
+    countPendingChanges(id),
+  ]);
   const db = findLocalDatabase(id);
-  if (!pendingCount || !db) return pendingCount;
+  if (pendingCount === null || !db) return pendingCount;
 
-  onSending();
-  const { signal, withinTimeout, stop } = startTimeout(LAST_SEND_TIMEOUT);
-  // Peu importe la raison d'un échec : seul compte ce qui reste.
-  await withinTimeout(sendPendingChanges(db, id, { signal })).catch(() => {});
-  stop();
-  return countPendingChanges(id);
+  if (pendingCount > 0) {
+    onSending();
+    const { signal, withinTimeout, stop } = startTimeout(LAST_SEND_TIMEOUT);
+    // Peu importe la raison d'un échec : seul compte ce qui reste.
+    await withinTimeout(sendPendingChanges(db, id, { signal })).catch(() => {});
+    stop();
+  }
+  const remaining = await countPendingChanges(id);
+  if (remaining !== 0) return remaining;
+  const newRefusal = await readLastRefusal(id);
+  if (lastRefusal === null || newRefusal === null) return null;
+  return newRefusal > lastRefusal ? 'refused' : 0;
 }
 
 /** Lance les cycles d'une base, un à la fois, tant que l'onglet est visible. Rend la fonction d'arrêt. */

@@ -72,8 +72,9 @@ function describeRefusal({ label, reason, items = [] }: RefusedChange): string {
     return `${name} n'existe plus, ou tu n'y as plus accès. ${lost || "Ta modification n'a pas été gardée."}`;
   }
   if (reason === 'list-deleted' && lost) return `${name} a été supprimée. ${lost}`;
-  const refused = `Une modification de ${name} n'a pas pu être enregistrée.`;
-  return lost ? `${refused} ${lost}` : refused;
+  // Sa création a été refusée : c'est toute la liste qui n'est pas gardée.
+  if (lost) return `${name} n'a pas pu être enregistrée. ${lost}`;
+  return `Une modification de ${name} n'a pas pu être enregistrée.`;
 }
 
 function listNames(names: string[]): string {

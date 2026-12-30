@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import type { PushResponse } from '@frigolo/shared';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createFakeSyncServer, hold } from '../../../test/fake-sync-server';
@@ -1036,6 +1037,72 @@ describe('le dernier envoi avant de se déconnecter', () => {
     answer.arrive();
 
     expect(await settling).toBe(1);
+  });
+
+  describe('un refus arrive', () => {
+    const refuseList = (seq: number): PushResponse => ({
+      lastSeq: seq,
+      refused: [{ seq, table: 'lists', rowId: listId, reason: 'invalid', row: null }],
+    });
+
+    test('pendant l’envoi : le dit une fois, pas au suivant', async () => {
+      const app = await openApp();
+      await app.create(listId);
+      vi.spyOn(server, 'onPush').mockReturnValueOnce(refuseList(1));
+
+      expect(await app.settlePendingChanges(() => {})).toBe('refused');
+      expect(await app.database().refused.count()).toBe(1);
+
+      expect(await app.settlePendingChanges(() => {})).toBe(0);
+      await app.create();
+      expect(await app.settlePendingChanges(() => {})).toBe(0);
+    });
+
+    test('mais des modifications attendent encore : rend leur nombre', async () => {
+      const app = await openApp();
+      await app.create(listId);
+      const answer = hold(refuseList(1));
+      vi.spyOn(server, 'onPush')
+        .mockReturnValueOnce(answer.answer)
+        .mockImplementation(() => failWith(502));
+      const settling = app.settlePendingChanges(() => {});
+      await vi.waitFor(() => expect(server.pushes).toHaveLength(1));
+
+      await app.create();
+      answer.arrive();
+
+      expect(await settling).toBe(1);
+      expect(await app.database().refused.count()).toBe(1);
+    });
+
+    test('par le cycle déjà commencé, juste avant le comptage : le dit aussi', async () => {
+      const app = await openApp();
+      await app.create(listId);
+      const answer = hold(refuseList(1));
+      vi.spyOn(server, 'onPush').mockReturnValueOnce(answer.answer);
+      app.start();
+      await vi.waitFor(() => expect(server.pushes).toHaveLength(1));
+      const { outbox, refused } = app.database();
+      vi.spyOn(outbox, 'count').mockImplementationOnce(
+        () =>
+          new Dexie.Promise<number>((resolve) => {
+            answer.arrive();
+            const isRefused = async () => expect(await refused.count()).toBe(1);
+            void vi.waitFor(isRefused).then(() => resolve(0));
+          }) as ReturnType<typeof outbox.count>,
+      );
+
+      expect(await app.settlePendingChanges(() => {})).toBe('refused');
+    });
+
+    test('refus illisibles : nombre inconnu', async () => {
+      const app = await openApp();
+      vi.spyOn(app.database().refused, 'toCollection').mockImplementation(() => {
+        throw new Error('illisible');
+      });
+
+      expect(await app.settlePendingChanges(() => {})).toBeNull();
+    });
   });
 
   test.each([401, 409, 426, 500, 502])('refusé (%s) : rend ce qui reste', async (status) => {

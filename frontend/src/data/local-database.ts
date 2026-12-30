@@ -145,11 +145,26 @@ export function writeToOutbox(db: LocalDatabase, write: () => Promise<void>): Pr
 }
 
 /** Ce qui attend dans la file du compte, ou `null` si sa base ne répond pas. */
-export async function countPendingChanges(accountId: string): Promise<number | null> {
+export function countPendingChanges(accountId: string): Promise<number | null> {
+  return readInTime(() => countOutbox(accountId));
+}
+
+/**
+ * Le numéro du dernier refus que la personne n'a pas effacé, 0 s'il n'y en a pas, ou `null` si la base ne
+ * répond pas. Un nouveau refus a toujours un numéro plus grand.
+ */
+export function readLastRefusal(accountId: string): Promise<number | null> {
+  return readInTime(async () => {
+    const last = await findOpenDatabase(accountId).refused.toCollection().last();
+    return last?.id ?? 0;
+  });
+}
+
+async function readInTime(read: () => Promise<number>): Promise<number | null> {
   const { withinTimeout, stop } = startTimeout(ERASURE_TIMEOUT);
-  const count = await withinTimeout(countOutbox(accountId)).catch(() => null);
+  const value = await withinTimeout(read()).catch(() => null);
   stop();
-  return count;
+  return value;
 }
 
 /**
@@ -198,9 +213,13 @@ export async function deleteOtherLocalDatabases(readKept: () => string | undefin
 }
 
 async function countOutbox(accountId: string): Promise<number> {
+  return findOpenDatabase(accountId).outbox.count();
+}
+
+function findOpenDatabase(accountId: string): LocalDatabase {
   const db = findLocalDatabase(accountId);
   if (!db) throw new Error("La base de ce compte n'est pas ouverte.");
-  return db.outbox.count();
+  return db;
 }
 
 async function deleteDatabase(name: string): Promise<void> {

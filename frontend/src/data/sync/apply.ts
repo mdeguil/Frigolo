@@ -8,7 +8,7 @@ import type {
   PushResponse,
   RefusalReason,
 } from '@frigolo/shared';
-import type { ListRecord, LocalDatabase, OutboxEntry } from '../local-database';
+import type { ListRecord, LocalDatabase, OutboxEntry, RefusedChange } from '../local-database';
 
 type Refusal = PushResponse['refused'][number];
 
@@ -102,7 +102,9 @@ export async function applyPushResponse(
       const listId = findLostList(refusal, received.get(refusal.seq));
       if (listId === undefined || handled.has(keyOf('lists', listId))) continue;
       handled.add(keyOf('lists', listId));
-      const itemIds = await removeLostList(db, listId, refusal.reason, unsaved);
+      const isRefused = fresh.some(({ table, rowId }) => table === 'lists' && rowId === listId);
+      const changes = { outbox, unsaved, isRefused };
+      const itemIds = await removeLostList(db, listId, refusal.reason, changes);
       for (const itemId of itemIds) handled.add(keyOf('items', itemId));
     }
     for (const refusal of fresh) {
@@ -125,46 +127,80 @@ function findLostList(refusal: Refusal, entry: OutboxEntry | undefined): string 
 }
 
 /**
- * Retire une liste avec ses articles et tout ce qui les attendait, même prévu pour l'envoi suivant : un seul
- * message nomme les articles perdus. `unsaved` : ce que le serveur n'a pas gardé, refusé ou en attente. Rend
- * les articles retirés.
+ * Retire une liste avec ses articles et tout ce qui les attendait, même prévu pour l'envoi suivant.
+ * `outbox` : toute la file, lue avant la réponse. `unsaved` : ce que le serveur n'en a pas gardé, refusé ou
+ * en attente. `isRefused` : la liste elle-même est refusée, et pas seulement ses articles. Rend les articles
+ * retirés.
  */
 async function removeLostList(
   db: LocalDatabase,
   listId: string,
   reason: RefusalReason,
-  unsaved: OutboxEntry[],
+  {
+    outbox,
+    unsaved,
+    isRefused,
+  }: { outbox: OutboxEntry[]; unsaved: OutboxEntry[]; isRefused: boolean },
 ): Promise<Set<string>> {
-  const list = await db.lists.get(listId);
-  const local = await db.items.where('listId').equals(listId).toArray();
-  const items = new Map(local.map((item) => [item.id, item]));
-  // Seuls ceux-là sont perdus : les autres étaient sur le serveur.
-  const creations = unsaved.filter(
+  const label = (await db.lists.get(listId))?.name ?? '';
+  const items = await db.items.where('listId').equals(listId).toArray();
+  const created = unsaved.filter(
     ({ table, op, fields }) => table === 'items' && op === 'create' && fields.listId === listId,
   );
-  const createdIds = new Set(creations.map(({ rowId }) => rowId));
-  const itemIds = new Set([...items.keys(), ...createdIds]);
+  const itemIds = new Set([...items.map(({ id }) => id), ...created.map(({ rowId }) => rowId)]);
   const dropped = unsaved.filter(({ table, rowId }) =>
     table === 'items' ? itemIds.has(rowId) : rowId === listId,
   );
 
-  const names = creations
-    .map(({ rowId, fields }) => items.get(rowId) ?? fields)
-    .filter(({ deletedAt }) => !deletedAt)
-    .map(({ name }) => String(name));
-  // Rien à dire si tout ce qui part a été créé puis supprimé ici.
-  const isLoss =
-    names.length > 0 ||
-    dropped.some(({ table, rowId }) => table === 'lists' || !createdIds.has(rowId));
-  if (isLoss) {
-    const label = list?.name ?? '';
-    await db.refused.add({ label, reason, ...(names.length > 0 && { items: names }) });
-  }
+  // Cherché dans toute la file : la suppression a pu être acceptée par ce même envoi. La ligne ne suffit
+  // pas, car la suppression peut venir du serveur.
+  const isDeletedHere = outbox.some(
+    ({ table, rowId, fields }) => table === 'lists' && rowId === listId && fields.deletedAt,
+  );
+  const loss = describeLoss({ reason, items, dropped, isDeletedHere, isRefused });
+  if (loss) await db.refused.add({ label, reason, ...loss });
 
   await db.lists.delete(listId);
   await db.items.bulkDelete([...itemIds]);
   await removeFromOutbox(db, dropped);
   return itemIds;
+}
+
+/**
+ * Ce que dit le seul message d'une liste perdue : le nom des articles perdus, s'il y en a. Rien si la personne
+ * n'y perd rien. `dropped` : les modifications qui partent avec la liste.
+ */
+function describeLoss({
+  reason,
+  items,
+  dropped,
+  isDeletedHere,
+  isRefused,
+}: {
+  reason: RefusalReason;
+  items: ItemRow[];
+  dropped: OutboxEntry[];
+  isDeletedHere: boolean;
+  isRefused: boolean;
+}): Pick<RefusedChange, 'items'> | undefined {
+  // La personne ne voulait plus de ces articles : seul le refus de la liste elle-même se dit.
+  if (isDeletedHere) return isRefused && reason !== 'list-deleted' ? {} : undefined;
+
+  const local = new Map(items.map((item) => [item.id, item]));
+  // Seuls ceux-là sont perdus : les autres étaient sur le serveur.
+  const created = dropped.filter(({ table, op }) => table === 'items' && op === 'create');
+  const names = created
+    .map(({ rowId, fields }) => local.get(rowId) ?? fields)
+    .filter(({ deletedAt }) => !deletedAt)
+    .map(({ name }) => String(name));
+  if (names.length > 0) return { items: names };
+
+  // Modifier ce qui est dans une liste supprimée est accepté sans effet : ce n'est pas une perte.
+  if (reason === 'list-deleted') return undefined;
+  // Ni ce qui a été créé puis supprimé ici.
+  const createdIds = new Set(created.map(({ rowId }) => rowId));
+  const isLoss = dropped.some(({ table, rowId }) => table === 'lists' || !createdIds.has(rowId));
+  return isLoss ? {} : undefined;
 }
 
 /** Remet l'état du serveur à la place d'une modification refusée, et le dit. */
