@@ -20,6 +20,11 @@ export function itemRow(page: Page, name: string) {
   return page.getByRole('listitem').filter({ has: itemBox(page, name) });
 }
 
+/** Un appui sur la ligne : la case ne reçoit pas les appuis elle-même. */
+export function tapItem(page: Page, name: string) {
+  return itemRow(page, name).click();
+}
+
 /** Les cases à prendre. */
 export function toTake(page: Page) {
   return page.getByRole('list', { name: 'À prendre' }).getByRole('checkbox');

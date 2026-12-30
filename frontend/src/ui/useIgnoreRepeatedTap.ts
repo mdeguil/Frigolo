@@ -12,7 +12,7 @@ interface Tap {
 }
 
 /**
- * À poser sur le conteneur d'un écran : un second appui au même endroit est ignoré, qu'il tombe sur le
+ * À poser autour de toute l'app : un second appui au même endroit est ignoré, qu'il tombe sur le
  * même élément ou sur celui apparu à sa place. `event.detail` ne suffit pas à le reconnaître : WebKit
  * rend 1 pour les deux appuis d'un doigt.
  */

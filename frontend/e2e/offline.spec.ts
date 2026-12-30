@@ -1,5 +1,5 @@
 import { expect, test } from './support/fixtures';
-import { addItem, inCart, itemBox, itemRow, toTake } from './support/items';
+import { addItem, inCart, itemRow, tapItem, toTake } from './support/items';
 import {
   createList,
   deleteList,
@@ -67,10 +67,10 @@ for (const { device, viewport } of [
     await addItem(page, 'Farine', '500 g');
     await addItem(page, 'Lait');
     await addItem(page, 'Pain');
-    await itemBox(page, 'Lait').click();
-    await itemBox(page, 'Pain').click();
+    await tapItem(page, 'Lait');
+    await tapItem(page, 'Pain');
     await expect(inCart(page)).toHaveCount(2);
-    await itemBox(page, 'Pain').click();
+    await tapItem(page, 'Pain');
     await expect(inCart(page)).toHaveCount(1);
     await page.reload();
 

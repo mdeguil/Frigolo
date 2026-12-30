@@ -12,6 +12,7 @@ import {
   nameField,
   quantityField,
   savedInCart,
+  tapItem,
   toTake,
 } from './support/items';
 import { createList, listRow, listTitle, openList, showLists } from './support/lists';
@@ -48,6 +49,50 @@ async function middleOf(page: Page, name: string) {
   if (!box) throw new Error('Ligne invisible.');
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
+
+/**
+ * Fait défiler jusqu'à ce qu'un bord coupe une ligne, et rend les lignes visibles les plus proches de ce
+ * bord, avec un point à toucher dans leur partie visible.
+ */
+function cutRow(page: Page, edge: 'bar' | 'top', target: 'case' | 'nom') {
+  return nameField(page).evaluate(
+    (field, { edge, target }) => {
+      const barTop = field.closest('form')?.parentElement?.getBoundingClientRect().top;
+      const boxes = [...document.querySelectorAll<HTMLElement>('main li input[type=checkbox]')];
+      const middle = boxes[15]?.closest('li')?.getBoundingClientRect();
+      if (barTop === undefined || !middle) throw new Error('Écran incomplet.');
+      window.scrollBy(0, edge === 'bar' ? middle.top + 16 - barTop : middle.bottom - 10);
+      const rows = boxes.flatMap((box) => {
+        const row = box.closest('li');
+        if (!row) return [];
+        const { top, bottom, left, width } = row.getBoundingClientRect();
+        const [from, to] = [Math.max(top, 0), Math.min(bottom, barTop)];
+        if (to - from < 4) return [];
+        const { left: boxLeft, width: boxWidth } = box.getBoundingClientRect();
+        const x = target === 'case' ? boxLeft + boxWidth / 2 : left + width / 2;
+        const name = row.textContent?.match(/Article \d+/)?.[0] ?? '';
+        return [{ name, x, y: (from + to) / 2 }];
+      });
+      return {
+        rows: edge === 'bar' ? rows.slice(-5).reverse() : rows.slice(0, 3),
+        scroll: window.scrollY,
+      };
+    },
+    { edge, target },
+  );
+}
+
+const resetToggled = (page: Page) =>
+  page.evaluate(() => {
+    (window as unknown as { toggled: string[] }).toggled.length = 0;
+  });
+
+/** Les cases qui ont changé depuis `resetToggled`, et où en est l'écran. */
+const readTap = (page: Page) =>
+  page.evaluate(() => ({
+    toggled: [...(window as unknown as { toggled: string[] }).toggled],
+    scroll: window.scrollY,
+  }));
 
 for (const { device, viewport } of sizes) {
   test.describe(device, () => {
@@ -126,12 +171,95 @@ for (const { device, viewport } of sizes) {
       });
       await nameField(page).fill('Farine');
       await nameField(page).press('Enter');
-      await itemBox(page, 'Article 40 fin').click();
+      await tapItem(page, 'Article 40 fin');
       await expect(page.getByRole('alert')).toHaveCount(2);
       for (const width of [viewport.width, 320]) {
         await page.setViewportSize({ ...viewport, width });
         await tabThrough(25);
       }
+    });
+
+    test('un appui ne fait jamais défiler, même sur une ligne à moitié cachée', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      const names = Array.from({ length: 30 }, (_, index) => `Article ${index + 1} fin`);
+      await openNewList(page, names);
+      await page.evaluate(() => {
+        const toggled: string[] = [];
+        Object.assign(window, { toggled });
+        document.addEventListener('change', ({ target }) => {
+          const row = (target as Element).closest('main li');
+          if (row) toggled.push(row.textContent?.match(/Article \d+/)?.[0] ?? '');
+        });
+      });
+      const tap = (x: number, y: number) =>
+        device === 'PC' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y);
+
+      const tapVisibleRows = async () => {
+        // Une ligne à moitié sous la barre, puis une ligne dont il ne reste que le bas en haut de l'écran.
+        for (const edge of ['bar', 'top'] as const) {
+          for (const target of ['case', 'nom'] as const) {
+            await page.waitForTimeout(500);
+            const { rows, scroll } = await cutRow(page, edge, target);
+            for (const { name, x, y } of rows) {
+              // Le focus vient d'un champ, comme après un ajout.
+              await nameField(page).focus();
+              await page.keyboard.type('a');
+              await resetToggled(page);
+              await tap(x, y);
+              expect(await readTap(page), `${edge}, ${target}`).toEqual({
+                toggled: [name],
+                scroll,
+              });
+            }
+          }
+        }
+        // Deux lignes voisines, l'une après l'autre sans attendre.
+        await page.waitForTimeout(500);
+        const { rows, scroll } = await cutRow(page, 'bar', 'nom');
+        const [, first, second] = rows;
+        if (!first || !second) throw new Error('Lignes invisibles.');
+        await resetToggled(page);
+        await tap(first.x, first.y);
+        await page.waitForTimeout(120);
+        await tap(second.x, second.y);
+        expect(await readTap(page)).toEqual({ toggled: [first.name, second.name], scroll });
+      };
+      await tapVisibleRows();
+
+      // Avec les messages d'erreur, la barre est plus haute.
+      await page.evaluate(() => {
+        IDBObjectStore.prototype.add = () => {
+          throw new DOMException('plein', 'QuotaExceededError');
+        };
+      });
+      await nameField(page).press('Enter');
+      await tapItem(page, 'Article 1 fin');
+      await expect(page.getByRole('alert')).toHaveCount(2);
+      await tapVisibleRows();
+    });
+
+    test('un appui au bord d’une ligne coche celle-ci, pas sa voisine', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await openNewList(page, ['Lait', 'Pain', 'Sel']);
+      const row = await itemRow(page, 'Pain').boundingBox();
+      const box = await itemBox(page, 'Pain').boundingBox();
+      if (!row || !box) throw new Error('Ligne invisible.');
+      const x = box.x + box.width / 2;
+
+      // Chromium attire un appui au doigt vers une petite cible proche, comme la case d'à côté.
+      await page.touchscreen.tap(x, row.y + 3);
+      await expect(itemBox(page, 'Pain')).toBeChecked();
+      await page.touchscreen.tap(x, row.y + row.height - 4);
+      await expect(itemBox(page, 'Pain')).not.toBeChecked();
+      await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
     });
 
     test('cocher barre tout de suite, puis passe dans le panier ; décocher en ressort', async ({
@@ -157,7 +285,7 @@ for (const { device, viewport } of sizes) {
       await expect(inCart(page)).toHaveAccessibleName(/Lait/);
       expect(await savedInCart(page)).toEqual(['Lait']);
 
-      await itemBox(page, 'Lait').click();
+      await tapItem(page, 'Lait');
       await expect(itemBox(page, 'Lait')).not.toBeChecked();
       await expect(toTake(page)).toHaveCount(3);
       await expect(page.getByRole('heading', { name: /Dans le panier/ })).toHaveCount(0);
@@ -272,7 +400,7 @@ for (const { device, viewport } of sizes) {
           await expect(part).toBeInViewport({ ratio: 1 });
         }
       }
-      await itemBox(page, name).click();
+      await tapItem(page, name);
       await expect(inCart(page)).toBeChecked();
       expect(await overflows(page)).toBe(false);
     });
@@ -310,10 +438,10 @@ for (const { device, viewport } of sizes) {
       await addItem(page, 'Lait', '2');
       await addItem(page, 'Pain');
       await addItem(page, 'Sel');
-      await itemBox(page, 'Lait').click();
-      await itemBox(page, 'Pain').click();
+      await tapItem(page, 'Lait');
+      await tapItem(page, 'Pain');
       await expect(inCart(page)).toHaveCount(2);
-      await itemBox(page, 'Pain').click();
+      await tapItem(page, 'Pain');
       await expect(inCart(page)).toHaveCount(1);
       await page.reload();
 
@@ -414,10 +542,10 @@ test('sur un appareil lent, la case suit l’appui sans attendre la base, et ne 
     record();
   });
 
-  await itemBox(page, 'Lait').click();
+  await tapItem(page, 'Lait');
   await expect(itemBox(page, 'Lait')).toBeChecked();
   expect(await savedInCart(page)).toEqual([]);
-  await itemBox(page, 'Sel').click();
+  await tapItem(page, 'Sel');
   await expect(inCart(page)).toHaveCount(2);
   await expect.poll(() => savedInCart(page)).toEqual(['Lait', 'Sel']);
   // Le temps que l'état de la base remplace celui de l'appui.
@@ -468,8 +596,8 @@ for (const { start, arrived, move } of movesUnderFinger) {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(context);
     await openNewList(page, ['Lait', 'Pain', 'Sel', 'Thé']);
-    await itemBox(page, 'Sel').click();
-    await itemBox(page, 'Thé').click();
+    await tapItem(page, 'Sel');
+    await tapItem(page, 'Thé');
     await expect(inCart(page)).toHaveCount(2);
     await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
     const title = await page.getByRole('heading', { name: 'Dans le panier (2)' }).boundingBox();
@@ -493,6 +621,12 @@ for (const { start, arrived, move } of movesUnderFinger) {
       );
     await expect.poll(underFinger).toBe(arrived);
     await release();
+    // Un second appui aussitôt : même entier, il fait partie du même geste. WebKit n'envoie aucun clic
+    // quand la ligne touchée a disparu : il n'y a alors pas de premier appui à retenir.
+    if (browserName === 'chromium') {
+      const releaseAgain = await press(page, browserName, x, y);
+      await releaseAgain();
+    }
 
     // Rien n'arrive : il faut laisser le temps à un cochage de trop.
     await page.waitForTimeout(300);
@@ -500,7 +634,7 @@ for (const { start, arrived, move } of movesUnderFinger) {
     expect(await savedInCart(page)).toEqual(['Sel', 'Thé']);
 
     await page.waitForTimeout(500);
-    await itemBox(page, 'Pain').click();
+    await tapItem(page, 'Pain');
     await expect(itemBox(page, 'Pain')).toBeChecked();
   });
 }
@@ -544,7 +678,7 @@ test('une base pleine : l’écran le dit, garde la saisie et ne montre pas de f
   await expect(nameField(page)).toHaveValue('Farine');
   await expect(quantityField(page)).toHaveValue('500 g');
 
-  await itemBox(page, 'Lait').click();
+  await tapItem(page, 'Lait');
   await expect(page.getByText("Le changement n'a pas été enregistré.")).toBeVisible();
   await expect(itemBox(page, 'Lait')).not.toBeChecked();
 });

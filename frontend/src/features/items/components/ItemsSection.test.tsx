@@ -2,8 +2,10 @@
 import 'fake-indexeddb/auto';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentType, PropsWithChildren } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { eraseLocalDatabase, NO_LIMIT, openLocalDatabase } from '@/data/local-database';
+import { useIgnoreRepeatedTap } from '@/ui/useIgnoreRepeatedTap';
 import { addItem, setInCart } from '../mutations';
 import { getItems, type Item } from '../queries';
 import { ItemsSection } from './ItemsSection';
@@ -52,7 +54,7 @@ async function show(items: Item[] = [milk]) {
  * Des lectures simulées qui se relancent : chacune lit une vraie table, et `change` y écrit, comme une
  * synchro ou un autre onglet.
  */
-async function showLive(items: Item[]) {
+async function showLive(items: Item[], wrapper?: ComponentType<PropsWithChildren>) {
   const db = openLocalDatabase('ana');
   const source = { items, fails: false };
   vi.mocked(getItems).mockImplementation(async () => {
@@ -60,7 +62,7 @@ async function showLive(items: Item[]) {
     if (source.fails) throw new Error('base illisible');
     return source.items;
   });
-  render(section);
+  render(section, { wrapper });
   await screen.findByRole('textbox', { name: 'Nouvel article' });
 
   async function change(next: Partial<typeof source>) {
@@ -447,4 +449,41 @@ test('un appui commencé sur une ligne ne coche pas celle qui a pris sa place', 
   fireEvent.pointerDown(screen.getByText('Pain'));
   fireEvent.click(box('Sel'));
   expect(box('Sel').checked).toBe(false);
+});
+
+test('un appui coche sans donner le focus à la case : l’écran défilerait', async () => {
+  await show([milk, bread]);
+  await userEvent.click(newName());
+
+  await userEvent.click(screen.getByText('Lait'));
+
+  expect(box('Lait').checked).toBe(true);
+  expect(setInCart).toHaveBeenCalledOnce();
+  // Le champ le perd quand même : le clavier du téléphone se ferme.
+  expect(document.activeElement).toBe(document.body);
+});
+
+test('un clic droit n’est pas un début d’appui', async () => {
+  await show([milk, bread]);
+
+  // Le menu avale la suite.
+  fireEvent.pointerDown(screen.getByText('Pain'), { button: 2 });
+  tap('Lait');
+
+  expect(box('Lait').checked).toBe(true);
+});
+
+test('un appui arrêté compte comme le premier d’un double appui', async () => {
+  const change = await showLive([milk, bread], ({ children }) => (
+    <div {...useIgnoreRepeatedTap()}>{children}</div>
+  ));
+
+  fireEvent.pointerDown(screen.getByText('Lait'));
+  await change({ items: [bread] });
+  tap('Pain');
+  fireEvent.pointerDown(screen.getByText('Pain'));
+  tap('Pain');
+
+  expect(setInCart).not.toHaveBeenCalled();
+  expect(box('Pain').checked).toBe(false);
 });
