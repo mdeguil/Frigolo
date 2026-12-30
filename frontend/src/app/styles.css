@@ -23,6 +23,8 @@
 
   /* Zone tactile minimale : 48 px. */
   --spacing-touch: 3rem;
+  /* Marge basse de l'iPhone : la barre d'accueil ne recouvre rien. */
+  --spacing-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @layer base {

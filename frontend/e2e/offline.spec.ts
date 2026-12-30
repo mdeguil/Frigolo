@@ -1,5 +1,13 @@
 import { expect, test } from './support/fixtures';
-import { createList, deleteList, listRow, renameList } from './support/lists';
+import {
+  createList,
+  deleteList,
+  listRow,
+  listTitle,
+  openList,
+  renameList,
+  showLists,
+} from './support/lists';
 
 test('les listes s’écrivent et se relisent hors ligne, puis partent', async ({
   page,
@@ -18,6 +26,11 @@ test('les listes s’écrivent et se relisent hors ligne, puis partent', async (
   await createList(page, 'Bricolage');
   await renameList(page, 'Jardin', 'Marché');
   await deleteList(page, 'Bricolage');
+  await openList(page, 'Marché');
+  // Hors ligne, le service worker sert aussi l'adresse d'une liste.
+  await page.reload();
+  await expect(listTitle(page, 'Marché')).toBeVisible();
+  await showLists(page);
   await page.reload();
 
   await expect(page.getByRole('heading', { name: 'Mes listes' })).toBeVisible();

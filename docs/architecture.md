@@ -31,9 +31,9 @@ navigateur                                       serveur Node
 
 | Dossier de `frontend/` | Contenu | État |
 | --- | --- | --- |
-| `src/app` | Point d'entrée, routes, providers, en-tête, styles | présent |
+| `src/app` | Point d'entrée, routes, providers, en-tête, écran d'une liste, styles | présent |
 | `src/features/auth` | Connexion, page du compte, bandeau de session expirée | présent |
-| `src/features/lists` | Écran « Mes listes » : créer, renommer, supprimer | présent |
+| `src/features/lists` | « Mes listes » (créer, ouvrir) et titre de la liste ouverte (renommer, supprimer) | présent |
 | `src/features/sync-status` | État de la synchro dans l'en-tête, modifications refusées | présent |
 | `src/features/app-update` | Service worker et bandeau de mise à jour | présent |
 | `src/features/…` | `items`, `sharing`… | à venir |

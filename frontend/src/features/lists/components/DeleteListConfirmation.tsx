@@ -7,9 +7,16 @@ interface DeleteListConfirmationProps {
   list: ListItem;
   onCancel: () => void;
   onDeleted: () => void;
+  /** Vrai dès l'appui : la base change avant que `onDeleted` soit appelée. Faux après un échec. */
+  onDeleting: (isDeleting: boolean) => void;
 }
 
-export function DeleteListConfirmation({ list, onCancel, onDeleted }: DeleteListConfirmationProps) {
+export function DeleteListConfirmation({
+  list,
+  onCancel,
+  onDeleted,
+  onDeleting,
+}: DeleteListConfirmationProps) {
   const [status, setStatus] = useState<'idle' | 'deleting' | 'failed'>('idle');
   const cancelButton = useRef<HTMLButtonElement>(null);
   const questionId = useId();
@@ -22,10 +29,12 @@ export function DeleteListConfirmation({ list, onCancel, onDeleted }: DeleteList
 
   async function handleDelete() {
     setStatus('deleting');
+    onDeleting(true);
     try {
       await deleteList(list.id);
       onDeleted();
     } catch {
+      onDeleting(false);
       setStatus('failed');
     }
   }

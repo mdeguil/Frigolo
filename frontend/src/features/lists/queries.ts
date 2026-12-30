@@ -25,3 +25,9 @@ export function getLists(): Promise<{ lists: ListItem[]; received: boolean }> {
     return { lists, received: Boolean(device?.pulledAt) };
   });
 }
+
+/** `list` vaut `null` si elle est supprimée ou inconnue de l'appareil. */
+export async function getList(id: string): Promise<{ list: ListItem | null; received: boolean }> {
+  const { lists, received } = await getLists();
+  return { list: lists.find((list) => list.id === id) ?? null, received };
+}
