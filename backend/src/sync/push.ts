@@ -7,11 +7,13 @@ import { itemsSync } from '../features/items/index.ts';
 import { listMembers, lists, listsSync } from '../features/lists/index.ts';
 import { syncClients } from './schema.ts';
 
-/** Les tables synchronisées. Une `Map` : un objet aurait aussi des clés comme `constructor`. */
-const tables = new Map<string, SyncedTable<ListRow> | SyncedTable<ItemRow>>([
-  ['lists', listsSync],
-  ['items', itemsSync],
-]);
+/** Les tables synchronisées, chacune avec la forme de sa ligne. */
+const synced: { lists: SyncedTable<ListRow>; items: SyncedTable<ItemRow> } = {
+  lists: listsSync,
+  items: itemsSync,
+};
+/** Une `Map` : un objet aurait aussi des clés comme `constructor`. */
+const tables = new Map(Object.entries(synced));
 
 type Refused = PushResponse['refused'][number];
 

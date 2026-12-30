@@ -99,7 +99,10 @@ async function updateItem(
   return undefined;
 }
 
-/** `since: null` : tous les articles non supprimés. Sinon ceux changés depuis, supprimés compris. */
+/**
+ * `since: null` : tous les articles non supprimés. Sinon ceux changés depuis, supprimés compris.
+ * Aucun contrôle des droits ici : les listes demandées doivent déjà être celles du compte.
+ */
 export async function readItems(
   tx: Transaction,
   wanted: { listId: string; since: number | null }[],

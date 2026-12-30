@@ -10,7 +10,10 @@ import type { Transaction } from '../../db/client.ts';
 import type { SyncedTable } from '../../db/synced-table.ts';
 import { listMembers, lists } from './schema.ts';
 
-/** La liste est à ce compte. Toute lecture et toute modification passent par ce filtre. */
+/**
+ * La liste est à ce compte. Toute lecture et toute modification passent par ce filtre, qui suppose
+ * `lists` déjà présente dans la requête.
+ */
 export function isMember(userId: string) {
   return and(eq(listMembers.listId, lists.id), eq(listMembers.userId, userId));
 }

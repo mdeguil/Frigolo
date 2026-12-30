@@ -133,6 +133,17 @@ describe('création', () => {
     expect(await apply(ben, createEntry(itemId))).toBe('not-found');
   });
 
+  test('dit que la liste est supprimée avant de dire que l’identifiant est pris', async () => {
+    await apply(ana, createEntry(itemId));
+    await deleteList();
+    const before = await storedItem(itemId);
+
+    expect(await apply(ana, createEntry(itemId, { name: 'Autre' }))).toBe('list-deleted');
+
+    expect(await storedItem(itemId)).toEqual(before);
+    expect(await versionOf(listId)).toBe(3);
+  });
+
   test.each(['Ana', 'Ben'])('refuse un identifiant déjà pris, repris par %s', async (name) => {
     await apply(ana, createEntry(itemId));
     const before = await storedItem(itemId);
@@ -266,6 +277,12 @@ describe('lecture', () => {
     await deleteList();
 
     expect(await read(ana, itemId)).toBeNull();
+  });
+});
+
+describe('listes à verrouiller', () => {
+  beforeEach(async () => {
+    await apply(ana, createEntry(itemId));
   });
 
   test('donne la liste d’une création et celle d’un article existant', async () => {

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { type ItemRow, type PushEntry, SYNC_PROTOCOL } from '@frigolo/shared';
 import { sql } from 'drizzle-orm';
-import { afterAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../test/global-setup.ts';
 import { createSignedInUser, createTestAuth } from '../../test/signed-in-user.ts';
-import { backendPid, deferred, waitUntilBlocking } from '../../test/wait-until-blocked.ts';
+import { backendPid, deferred } from '../../test/wait-until-blocked.ts';
 import { createDatabase } from '../db/client.ts';
 import { itemsSync } from '../features/items/index.ts';
 import { listsSync } from '../features/lists/index.ts';
@@ -46,8 +46,8 @@ function apply(user: { id: string }, entry: PushEntry) {
   return db.transaction((tx) => listsSync.apply(tx, user.id, entry));
 }
 
-function pull(known: Record<string, number>) {
-  return readPull(db, ana.id, { protocol: SYNC_PROTOCOL, accountId: ana.id, lists: known });
+function pull(known: Record<string, number>, from = db) {
+  return readPull(from, ana.id, { protocol: SYNC_PROTOCOL, accountId: ana.id, lists: known });
 }
 
 /** Une liste reçue sans articles. */
@@ -214,6 +214,11 @@ describe('articles', () => {
   });
 
   test('la version et les articles viennent d’une même vue de la base', async () => {
+    // Une connexion nommée : d'autres fichiers de test attendent aussi ce verrou.
+    const name = `pull-${randomUUID()}`;
+    const url = new URL(testDatabaseUrl);
+    url.searchParams.set('application_name', name);
+    const reader = createDatabase(url.href);
     const locked = deferred<number>();
     const reading = deferred();
     // La réception lit les listes, puis attend la table des articles, changée entre-temps.
@@ -231,13 +236,19 @@ describe('articles', () => {
     });
     const pid = await locked.promise;
 
-    const pulling = pull({ [listId]: 3 });
-    await waitUntilBlocking(db, pid);
+    const pulling = pull({ [listId]: 3 }, reader.db);
+    await vi.waitFor(async () => {
+      const { rows } = await db.execute(
+        sql`select 1 from pg_stat_activity
+            where application_name = ${name} and ${pid} = any(pg_blocking_pids(pid))`,
+      );
+      expect(rows).toHaveLength(1);
+    });
     reading.resolve();
     await writing;
+    const { lists } = await pulling;
+    await reader.close();
 
-    expect((await pulling).lists).toMatchObject([
-      { version: 5, items: [{ id: ids.eggs, deletedAt }] },
-    ]);
+    expect(lists).toMatchObject([{ version: 5, items: [{ id: ids.eggs, deletedAt }] }]);
   });
 });

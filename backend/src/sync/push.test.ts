@@ -362,6 +362,37 @@ describe('articles', () => {
     ]);
   });
 
+  test('des articles puis la suppression de leur liste, dans le même envoi', async () => {
+    const { response, changes } = await push(ana, [
+      create(1, listId, 'Courses'),
+      createItem(2, itemId, listId),
+      updateItem(3, itemId, { inCart: true }),
+      update(4, listId, { deletedAt }),
+    ]);
+
+    expect(response).toEqual({ lastSeq: 4, refused: [] });
+    expect(changes).toEqual([{ id: listId, version: 4, memberIds: [ana.id] }]);
+    expect(await readList(listId)).toMatchObject({ deletedAt: new Date(deletedAt), version: 4 });
+    expect(await storedItems(listId)).toMatchObject([
+      { id: itemId, inCart: true, deletedAt: null, rowVersion: 3 },
+    ]);
+  });
+
+  test('un article créé puis supprimé dans le même envoi', async () => {
+    await push(ana, [create(1, listId, 'Courses')]);
+
+    const { response, changes } = await push(ana, [
+      createItem(2, itemId, listId),
+      updateItem(3, itemId, { deletedAt }),
+    ]);
+
+    expect(response).toEqual({ lastSeq: 3, refused: [] });
+    expect(changes).toEqual([{ id: listId, version: 3, memberIds: [ana.id] }]);
+    expect(await storedItems(listId)).toMatchObject([
+      { id: itemId, deletedAt: new Date(deletedAt), rowVersion: 3 },
+    ]);
+  });
+
   test('l’annonce d’un article changé porte la version de sa liste', async () => {
     await push(ana, [create(1, listId, 'Courses'), createItem(2, itemId, listId)]);
 
