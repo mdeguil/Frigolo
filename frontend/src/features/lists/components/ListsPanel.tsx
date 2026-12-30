@@ -1,23 +1,38 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Button } from '@/ui/Button';
 import { useLists } from '../hooks/useLists';
 import { ListRow } from './ListRow';
 import { NewListForm } from './NewListForm';
 
-export function ListsPage() {
+interface ListsPanelProps {
+  /** À côté d'une liste ouverte : son titre cède le premier rang. */
+  isBeside: boolean;
+}
+
+export function ListsPanel({ isBeside }: ListsPanelProps) {
   const state = useLists();
   const title = useRef<HTMLHeadingElement>(null);
   /** Les listes présentes à l'ouverture de l'écran. */
   const firstIds = useRef<Set<string>>(undefined);
-  if (state.status === 'ready') firstIds.current ??= new Set(state.lists.map(({ id }) => id));
+  if (state.status === 'ready') firstIds.current ??= new Set(state.data.lists.map(({ id }) => id));
   const hasFailed = state.status === 'error' || (state.status === 'ready' && state.isOutdated);
 
+  // La liste ouverte vient de se fermer, supprimée ou quittée : le focus perdu revient ici.
+  const wasBeside = useRef(isBeside);
+  useEffect(() => {
+    if (wasBeside.current && !isBeside && document.activeElement === document.body) {
+      title.current?.focus();
+    }
+    wasBeside.current = isBeside;
+  }, [isBeside]);
+  const Title = isBeside ? 'h2' : 'h1';
+
   return (
-    <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-6 p-6">
+    <div className="flex flex-col gap-6">
       {/* Reçoit le focus quand la ligne qui l'avait n'existe plus. */}
-      <h1 ref={title} tabIndex={-1} className="font-display text-4xl text-primary">
+      <Title ref={title} tabIndex={-1} className="font-display text-4xl text-primary">
         Mes listes
-      </h1>
+      </Title>
       {state.status === 'loading' && (
         <p role="status" className="text-ink-muted">
           Ouverture de tes listes…
@@ -33,9 +48,9 @@ export function ListsPage() {
       )}
       {state.status === 'ready' && (
         <>
-          {state.lists.length > 0 ? (
+          {state.data.lists.length > 0 ? (
             <ul className="flex flex-col gap-3">
-              {state.lists.map((list) => (
+              {state.data.lists.map((list) => (
                 <ListRow
                   key={list.id}
                   list={list}
@@ -44,7 +59,7 @@ export function ListsPage() {
                 />
               ))}
             </ul>
-          ) : state.received ? (
+          ) : state.data.received ? (
             <p className="text-ink-muted">Tu n'as pas encore de liste.</p>
           ) : (
             <p role="status" className="text-ink-muted">
@@ -54,6 +69,6 @@ export function ListsPage() {
           <NewListForm />
         </>
       )}
-    </main>
+    </div>
   );
 }
