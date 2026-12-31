@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { NavLink } from 'react-router';
+import { useFocusLeaving } from '@/ui/useFocusLeaving';
 import { useSettled } from '@/ui/useSettled';
 import type { ListItem } from '../queries';
 
@@ -16,16 +17,8 @@ export function ListRow({ list, isNew, onRemoved }: ListRowProps) {
   const showsPending = useSettled(list.pending, isNew ? false : list.pending);
   const row = useRef<HTMLLIElement>(null);
 
-  const removed = useRef(onRemoved);
-  removed.current = onRemoved;
-
-  // Supprimée ailleurs, la ligne peut emporter le focus. Lu avant qu'elle quitte la page.
-  useLayoutEffect(() => {
-    const element = row.current;
-    return () => {
-      if (element?.contains(document.activeElement)) removed.current();
-    };
-  }, []);
+  // Supprimée ailleurs, la ligne peut emporter le focus.
+  useFocusLeaving(row, onRemoved);
 
   return (
     <li ref={row}>

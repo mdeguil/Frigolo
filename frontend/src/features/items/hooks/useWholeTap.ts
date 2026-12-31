@@ -1,26 +1,52 @@
-import { type MouseEvent, useEffect, useRef } from 'react';
+import { type MouseEvent, useEffect, useLayoutEffect, useRef } from 'react';
 
-/** La ligne où un appui a commencé, `null` hors d'une ligne, `undefined` sans début connu. */
-type Start = Element | null | undefined;
+/** Comme pour un second appui au même endroit (`useIgnoreRepeatedTap`). */
+const SETTLE_DELAY = 500;
 
-const rowOf = (target: EventTarget | null) =>
-  target instanceof Element ? target.closest('li') : null;
+interface Start {
+  /** Ce qui a reçu l'appui. `null` : le vide, ou un titre. */
+  part: Element | null;
+  /** Le bloc vraiment sous le doigt : Chromium attire un appui vers un bouton ou une étiquette proche. */
+  block: Element | null;
+  time: number;
+}
+
+/** La plus petite partie qui répond : un bouton, une étiquette, sinon la ligne. */
+const partOf = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest('button, label, li') : null;
+
+/** Une ligne, ou la question de « Vider ». */
+const blockOf = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest('li, fieldset') : null;
 
 /**
- * À poser autour des lignes : un appui ne compte que s'il finit sur la ligne où il a commencé. Une synchro
- * peut faire monter ou descendre les articles entre les deux, et Chromium donne alors le clic à celui
- * arrivé sous le doigt.
+ * À poser autour des lignes : un appui ne compte que s'il touche ce que la personne visait.
+ * - Il finit là où il a commencé. Une synchro peut faire monter ou descendre les articles entre les deux, et
+ *   Chromium donne alors le clic à ce qui est arrivé sous le doigt.
+ * - Il ne quitte pas le bloc touché.
+ * - Il ne suit pas de trop près l'ouverture ou la fermeture de `opened`, qui pousse les lignes ailleurs.
  */
-export function useWholeTap() {
-  /** L'appui en cours. */
+export function useWholeTap(opened: readonly unknown[]) {
+  /** L'appui en cours. Absent sans début connu. */
   const pressed = useRef<Start>(undefined);
   /** L'appui qui a donné le clic en cours. */
   const clicked = useRef<Start>(undefined);
 
+  const lastOpened = useRef(opened);
+  const movedAt = useRef(Number.NEGATIVE_INFINITY);
+  useLayoutEffect(() => {
+    if (opened.some((value, index) => value !== lastOpened.current[index])) {
+      movedAt.current = performance.now();
+    }
+    lastOpened.current = opened;
+  });
+
   // Sur le document : un appui peut commencer ou finir hors des lignes, dans le vide ou sur un titre.
   useEffect(() => {
-    function begin({ button, target }: PointerEvent) {
-      pressed.current = button === 0 ? rowOf(target) : undefined;
+    function begin({ button, target, clientX, clientY }: PointerEvent) {
+      const block = blockOf(document.elementFromPoint(clientX, clientY));
+      pressed.current =
+        button === 0 ? { part: partOf(target), block, time: performance.now() } : undefined;
     }
     // L'appui est devenu un défilement.
     function cancel() {
@@ -42,10 +68,13 @@ export function useWholeTap() {
 
   // Ici et non sur le document : la garde contre les doubles appuis voit d'abord le clic, et le retient.
   function onClickCapture(event: MouseEvent) {
+    const start = clicked.current;
     // Sans début, le clic vient d'un lecteur d'écran, ou va de l'étiquette à sa case. `detail` vaut 0 au
     // clavier.
-    const isTap = event.detail !== 0 && clicked.current !== undefined;
-    if (!isTap || clicked.current === rowOf(event.target)) return;
+    if (event.detail === 0 || start === undefined) return;
+    const isSettled = start.time - movedAt.current >= SETTLE_DELAY;
+    const isSameBlock = start.block === null || start.block === blockOf(event.target);
+    if (isSettled && isSameBlock && start.part === partOf(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
   }

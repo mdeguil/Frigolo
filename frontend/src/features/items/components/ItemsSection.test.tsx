@@ -11,7 +11,13 @@ import { getItems, type Item } from '../queries';
 import { ItemsSection } from './ItemsSection';
 
 // Les mocks remplacent tout le module : l'original ouvrirait une vraie base, impossible dans jsdom.
-vi.mock('../mutations', () => ({ addItem: vi.fn(), setInCart: vi.fn() }));
+vi.mock('../mutations', () => ({
+  addItem: vi.fn(),
+  setInCart: vi.fn(),
+  updateItem: vi.fn(),
+  deleteItem: vi.fn(),
+  deleteItems: vi.fn(),
+}));
 vi.mock('../queries', () => ({ getItems: vi.fn() }));
 
 const unreadable = "Tes articles ne s'ouvrent pas sur cet appareil.";

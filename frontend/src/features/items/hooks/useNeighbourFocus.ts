@@ -21,12 +21,14 @@ export function useNeighbourFocus(groups: Item[][], onFocusLost: () => void) {
     const index = before.findIndex((group) => group.includes(id));
     const group = before[index] ?? [];
     const position = group.indexOf(id);
-    const neighbour = [...group.slice(position + 1), ...group.slice(0, position).reverse()].find(
-      (other) => shown.current[index]?.includes(other),
-    );
+    const neighbours = [...group.slice(position + 1), ...group.slice(0, position).reverse()]
+      .filter((other) => shown.current[index]?.includes(other))
+      .map((other) => document.getElementById(checkboxId(other)))
+      // Une ligne ouverte en formulaire n'a pas de case.
+      .filter((checkbox) => checkbox !== null);
 
-    if (neighbour === undefined) onFocusLost();
-    else document.getElementById(checkboxId(neighbour))?.focus({ preventScroll: true });
+    if (neighbours[0]) neighbours[0].focus({ preventScroll: true });
+    else onFocusLost();
   });
 
   return (id: string) => {

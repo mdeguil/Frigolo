@@ -5,64 +5,31 @@ import {
   addItem,
   addItemElsewhere,
   deleteItemElsewhere,
+  editButton,
+  editForm,
+  fillDatabase,
   inCart,
   isUncovered,
   itemBox,
   itemRow,
+  letSettle,
+  middleOf,
   nameField,
+  openNewList,
+  overflows,
+  press,
   quantityField,
   savedInCart,
+  sizes,
+  smallPhone,
   tapItem,
   toTake,
 } from './support/items';
 import { createList, listRow, listTitle, openList, showLists } from './support/lists';
 import { readTable } from './support/local-database';
 
-const sizes = [
-  { device: 'téléphone', viewport: { width: 390, height: 844 } },
-  { device: 'PC', viewport: { width: 1280, height: 800 } },
-];
-
 const addButton = (page: Page) => page.getByRole('button', { name: 'Ajouter', exact: true });
 const mark = (page: Page) => page.getByText('Pas encore envoyé', { exact: true });
-
-function overflows(page: Page) {
-  return page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
-  );
-}
-
-/** Ouvre une liste neuve, avec ces articles. */
-async function openNewList(page: Page, items: string[], list = 'Courses') {
-  await page.goto('/');
-  await createList(page, list);
-  await openList(page, list);
-  for (const name of items) await addItem(page, name);
-  // Sur téléphone, le premier article est à la place de la liste touchée : trop tôt, l'appui suivant
-  // serait ignoré, comme un double appui.
-  await page.waitForTimeout(500);
-}
-
-/** Le milieu de la ligne, loin de la case : toute la ligne répond. */
-async function middleOf(page: Page, name: string) {
-  const box = await itemRow(page, name).boundingBox();
-  if (!box) throw new Error('Ligne invisible.');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-/** Plus rien ne s'écrit, comme sur un appareil plein. Rend de quoi libérer la place. */
-async function fillDatabase(page: Page) {
-  const add = await page.evaluateHandle(() => IDBObjectStore.prototype.add);
-  await page.evaluate(() => {
-    IDBObjectStore.prototype.add = () => {
-      throw new DOMException('plein', 'QuotaExceededError');
-    };
-  });
-  return () =>
-    page.evaluate((saved) => {
-      IDBObjectStore.prototype.add = saved;
-    }, add);
-}
 
 /** La hauteur de la page, son défilement et la place de chaque ligne. */
 const readLayout = (page: Page) =>
@@ -188,14 +155,21 @@ for (const { device, viewport } of sizes) {
       }
       await expect(nameField(page)).toBeInViewport({ ratio: 1 });
 
-      // Du haut vers le bas, au clavier.
-      const tabThrough = async (count: number) => {
-        await itemBox(page, 'Article 1 fin').focus();
-        for (let index = 2; index <= count; index += 1) {
-          await page.keyboard.press('Tab');
-          await expect(itemBox(page, `Article ${index} fin`)).toBeFocused();
-          await expect.poll(() => isUncovered(itemRow(page, `Article ${index} fin`))).toBe(true);
+      // Du haut vers le bas, puis en remontant, au clavier. Chaque ligne a deux arrêts : sa case et ✎.
+      const reach = async (key: 'Tab' | 'Shift+Tab', index: number) => {
+        const name = `Article ${index} fin`;
+        const stops = [itemBox(page, name), editButton(page, name)];
+        for (const stop of key === 'Tab' ? stops : stops.reverse()) {
+          await page.keyboard.press(key);
+          await expect(stop).toBeFocused();
+          await expect.poll(() => isUncovered(itemRow(page, name))).toBe(true);
         }
+      };
+      const tabThrough = async (count: number) => {
+        await editButton(page, 'Article 1 fin').focus();
+        for (let index = 2; index <= count; index += 1) await reach('Tab', index);
+        await itemBox(page, `Article ${count} fin`).focus();
+        for (let index = count - 1; index >= 1; index -= 1) await reach('Shift+Tab', index);
       };
       await tabThrough(40);
 
@@ -204,7 +178,7 @@ for (const { device, viewport } of sizes) {
       await nameField(page).fill('Farine');
       await nameField(page).press('Enter');
       await tapItem(page, 'Article 40 fin');
-      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveText("Le changement n'a pas été enregistré.");
       for (const width of [viewport.width, 320]) {
         await page.setViewportSize({ ...viewport, width });
         await tabThrough(25);
@@ -259,7 +233,7 @@ for (const { device, viewport } of sizes) {
       await fillDatabase(page);
       await nameField(page).press('Enter');
       await tapItem(page, 'Article 1 fin');
-      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveText("Le changement n'a pas été enregistré.");
       await tapVisibleRows();
     });
 
@@ -413,7 +387,10 @@ for (const { device, viewport } of sizes) {
       for (const width of [viewport.width, 320]) {
         await page.setViewportSize({ ...viewport, width });
         expect(await overflows(page)).toBe(false);
-        for (const part of [itemBox(page, name), page.getByText(quantity, { exact: true })]) {
+        // La case et ✎ sont au milieu d'une ligne qui peut dépasser l'écran.
+        const pencil = editButton(page, name).locator('svg');
+        const parts = [itemBox(page, name), page.getByText(quantity, { exact: true }), pencil];
+        for (const part of parts) {
           await part.scrollIntoViewIfNeeded();
           await expect(part).toBeInViewport({ ratio: 1 });
         }
@@ -426,6 +403,18 @@ for (const { device, viewport } of sizes) {
       if (!box) throw new Error('Case invisible.');
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await expect(inCart(page)).toBeChecked();
+      expect(await overflows(page)).toBe(false);
+
+      // Le crayon même, puis le formulaire.
+      await letSettle(page);
+      const pencil = await editButton(page, name).locator('svg').boundingBox();
+      if (!pencil) throw new Error('Crayon invisible.');
+      await page.mouse.click(pencil.x + pencil.width / 2, pencil.y + pencil.height / 2);
+      await expect(editForm(page, name).getByRole('textbox', { name: 'Article' })).toBeFocused();
+      for (const part of ['Supprimer', 'Annuler', 'Enregistrer']) {
+        const button = editForm(page, name).getByRole('button', { name: part });
+        await expect(button).toBeInViewport({ ratio: 1 });
+      }
       expect(await overflows(page)).toBe(false);
     });
 
@@ -484,10 +473,7 @@ for (const { device, viewport } of sizes) {
   });
 }
 
-for (const { device, viewport } of [
-  ...sizes,
-  { device: 'petit téléphone', viewport: { width: 320, height: 568 } },
-]) {
+for (const { device, viewport } of [...sizes, smallPhone]) {
   for (const isFreed of [true, false]) {
     test(`${device}, page tout en bas : un message d’échec ne déplace rien, ${isFreed ? 'puis l’enregistrement remarche' : 'la base reste pleine'}`, async ({
       page,
@@ -637,18 +623,6 @@ test('sur un appareil lent, la case suit l’appui sans attendre la base, et ne 
   const frames = await page.evaluate(() => (window as unknown as { frames: string[] }).frames);
   expect(frames).toEqual(['', 'Lait', 'Lait Sel']);
 });
-
-/** Pose un doigt dans Chromium. WebKit ne se pilote qu'à la souris. Rend de quoi le lever. */
-async function press(page: Page, browserName: string, x: number, y: number) {
-  if (browserName !== 'chromium') {
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    return () => page.mouse.up();
-  }
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  return () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-}
 
 // Doigt posé, un changement venu d'ailleurs amène dessous la ligne `arrived`.
 const movesUnderFinger = [

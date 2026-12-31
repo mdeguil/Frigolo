@@ -1,4 +1,5 @@
 import { getLocalDatabase } from '@/data/local-database';
+import { getPendingRows } from '@/data/pending-rows';
 
 export interface Item {
   id: string;
@@ -16,10 +17,7 @@ export function getItems(listId: string): Promise<Item[]> {
 
   return db.transaction('r', db.items, db.outbox, async () => {
     const records = await db.items.where('listId').equals(listId).toArray();
-    const changes = await db.outbox.toArray();
-    const pending = new Set(
-      changes.filter(({ table }) => table === 'items').map(({ rowId }) => rowId),
-    );
+    const pending = await getPendingRows(db, 'items');
 
     return (
       records
