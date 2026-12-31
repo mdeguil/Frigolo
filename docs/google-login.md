@@ -124,6 +124,15 @@ l'app.
   au bout. **Attendu :** l'app installée reste utilisable, on peut relancer la connexion.
 - [ ] Une fois connecté, tourner le téléphone en paysage. **Attendu :** l'en-tête (« Mes listes », « Mon
   compte ») n'est pas caché par l'encoche.
+- [ ] En mode avion, ouvrir l'app par son icône, ouvrir une liste, ajouter et cocher des articles.
+  **Attendu :** tout marche, et les articles sont toujours là après avoir fermé et rouvert l'app.
+- [ ] Toucher « Nouvel article » : le clavier s'ouvre. **Attendu :** la barre d'ajout reste visible au-dessus
+  du clavier.
+- [ ] Ajouter plusieurs articles à la suite. **Attendu :** le clavier reste ouvert après chaque ajout.
+- [ ] Cocher vite deux articles différents. **Attendu :** ces deux-là sont cochés, aucun autre.
+- [ ] Toucher ✎, puis « Supprimer ». **Attendu :** l'article part, et lui seul.
+- [ ] Avec VoiceOver, toucher la case d'un article puis l'activer. **Attendu :** son nom et son état sont
+  annoncés, et il se coche.
 - [ ] Noter la version d'iOS et le résultat dans
   [l'ADR 0005](adr/0005-serveur-node-et-synchro-maison.md).
 
