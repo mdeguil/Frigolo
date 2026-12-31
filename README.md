@@ -4,8 +4,10 @@ Listes de courses partagées, installables sur le téléphone et utilisables hor
 pas d'App Store ni de Play Store.
 
 On peut pour l'instant se connecter avec Google, gérer son compte, et créer, renommer et supprimer ses
-listes, avec ou sans réseau : elles se synchronisent entre les appareils. Une liste ne contient pas encore
-d'articles et ne se partage pas. Les couleurs et l'icône sont provisoires.
+listes. Dans une liste, on ajoute des articles avec leur quantité, on les coche (ils passent « Dans le
+panier »), on les modifie, on les supprime et on vide le panier. Tout marche avec ou sans réseau et se
+synchronise entre les appareils. Une liste ne se partage pas encore. Les couleurs et l'icône sont
+provisoires.
 
 ## Organisation
 

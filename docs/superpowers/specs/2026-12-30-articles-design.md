@@ -43,14 +43,14 @@ Téléphone                          PC
 | Toucher une liste | Elle s'ouvre, à l'adresse `/lists/:listId` |
 | Ajouter | Nom, quantité facultative, puis Entrée ou « + ». Le curseur revient sur le nom et l'article ajouté est visible |
 | Toucher la ligne d'un article | Il passe dans le panier, ou en sort |
-| ✎ | La ligne devient un formulaire : nom, quantité, « Supprimer », « Annuler », « Enregistrer » |
+| ✎ | La ligne devient un formulaire : nom, quantité, « Enregistrer », « Annuler », « Supprimer » (seul sous les deux autres sur téléphone) |
 | « Supprimer » un article | Il part sans confirmation |
 | « Vider » | Une confirmation, puis les articles montrés dans le panier sont supprimés |
 | ⋯ | « Renommer » et « Supprimer la liste ». Ces deux boutons quittent l'écran « Mes listes » |
 
 - **La liste ne bouge pas sous le doigt.** Un article coché est barré tout de suite, mais ne rejoint « Dans le
   panier » qu'après une seconde sans autre cochage. Sinon, les lignes remontent et l'appui suivant touche le mauvais
-  article. Un second appui au même endroit en moins de 500 ms est ignoré, sur tout l'écran de la liste.
+  article. Un second appui au même endroit en moins de 500 ms est ignoré, dans toute l'app.
 - **Le formulaire d'ajout reste visible** en bas de l'écran, au-dessus de la barre du téléphone.
 - **Le repère ◌** d'un article dit que lui n'est pas encore envoyé. Celui d'une liste ne parle que de son nom. L'état de
   la synchro, en haut, compte le tout.

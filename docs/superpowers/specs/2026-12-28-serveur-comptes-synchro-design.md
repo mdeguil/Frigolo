@@ -333,8 +333,8 @@ Une PR par lot, chacune utilisable et testée :
   des sauvegardes quotidiennes.
 - **Articles ajoutés hors ligne à une liste supprimée ailleurs :** tranché dans la
   [conception des articles](2026-12-30-articles-design.md). Ils sont refusés, et l'app nomme ceux qui sont perdus.
-- **Avant le partage (étape 2) :** un refus reçu pendant le dernier envoi avant une déconnexion part sans
-  avoir été lu. Il faudra le montrer avant d'effacer la base.
+- **Refus reçu pendant le dernier envoi avant une déconnexion :** réglé. La déconnexion s'arrête, et la
+  personne lit le message avant que la base soit effacée.
 
 ## Laissé à la réalisation
 

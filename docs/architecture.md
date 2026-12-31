@@ -20,9 +20,9 @@ fichier.
 navigateur                                       serveur Node
 ┌──────────────────────────────┐                ┌───────────────────────────┐
 │ features (écrans)            │                │ app.ts     routes         │
-│ src/data                     │   /api/auth    │ features   comptes, listes│
-│   compte de l'appareil   ────┼───────────────►│ sync       push, pull     │
-│   base locale (Dexie)        │   /api/sync    │                           │
+│ src/data                     │   /api/auth    │ features   comptes,       │
+│   compte de l'appareil   ────┼───────────────►│   listes, articles        │
+│   base locale (Dexie)        │   /api/sync    │ sync       push, pull     │
 │   et file à envoyer      ◄───┼───────────────►│ PostgreSQL                │
 └──────────────────────────────┘                └───────────────────────────┘
 ```
@@ -31,14 +31,15 @@ navigateur                                       serveur Node
 
 | Dossier de `frontend/` | Contenu | État |
 | --- | --- | --- |
-| `src/app` | Point d'entrée, routes, providers, en-tête, écran d'une liste, styles | présent |
+| `src/app` | Point d'entrée, routes, providers, en-tête, styles ; écran d'une liste, qui assemble `lists` et `items` (elles ne se connaissent pas) | présent |
 | `src/features/auth` | Connexion, page du compte, bandeau de session expirée | présent |
 | `src/features/lists` | « Mes listes » (créer, ouvrir) et titre de la liste ouverte (renommer, supprimer) | présent |
+| `src/features/items` | Articles de la liste ouverte : ajouter, cocher, modifier, supprimer, vider le panier | présent |
 | `src/features/sync-status` | État de la synchro dans l'en-tête, modifications refusées | présent |
 | `src/features/app-update` | Service worker et bandeau de mise à jour | présent |
-| `src/features/…` | `items`, `sharing`… | à venir |
+| `src/features/…` | `sharing`… | à venir |
 | `src/data` | Base locale, synchro (`sync/`), compte de l'appareil, client des comptes | présent |
-| `src/ui` | Composants visuels sans métier | présent |
+| `src/ui` | Composants visuels et gardes des appuis, sans métier | présent |
 | `src/lib` | Fonctions pures (textes, dates, quantités…) | présent |
 | `e2e` | Parcours Playwright | présent |
 
@@ -72,6 +73,7 @@ backend/
     db/                   connexion à PostgreSQL, migrations, ce qu'une feature déclare à la synchro
     features/auth/        tables et réglages de Better Auth
     features/lists/       tables, droits et règles d'écriture des listes
+    features/items/       table et règles d'écriture des articles, avec les droits de leur liste
     sync/                 routes push, pull et events ; appareils ouverts (hub.ts) ; table sync_clients
   scripts/                préparation de `npm run dev` : backend/.env, puis la base
   test/                   préparation des bases de test
@@ -150,9 +152,11 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
 - Chaque compte a sa base locale. Se déconnecter, supprimer son compte ou passer à un autre l'efface. Si
   un autre onglet bloque l'effacement plus de 2 secondes, il est refait au prochain démarrage. Un compte
   supprimé quitte l'appareil avant cette attente : recharger la page ne le ramène pas.
-- Se déconnecter tente d'abord un dernier envoi, 10 secondes au plus. S'il reste des modifications, l'app
-  demande avant de les perdre. Si d'autres s'ajoutent pendant la demande, rien n'est effacé : le compte
-  reste, session expirée, et l'app redemande avec le nouveau nombre.
+- Se déconnecter tente d'abord un dernier envoi, 10 secondes au plus. Si cet envoi vide la file mais
+  rapporte un refus, la déconnexion s'arrête : la personne lit d'abord le message, qui partirait avec la
+  base, puis recommence. S'il reste des modifications, l'app demande avant de les perdre. Si d'autres
+  s'ajoutent pendant la demande, rien n'est effacé : le compte reste, session expirée, et l'app redemande
+  avec le nouveau nombre.
 - Une session expirée n'efface rien. Si une autre personne se connecte alors que des modifications
   attendent encore, un écran propose de revenir au premier compte ou de les abandonner. Abandonner
   demande du réseau : la session est relue, et la file recomptée. Si elle a grandi, rien n'est effacé et
@@ -201,7 +205,8 @@ seul fichier, sans import relatif : le front refuse un import qui finit par `.ts
 
 1. L'écran appelle une mutation de sa feature (`mutations.ts`), souvent par un hook.
 2. `recordChange` (`src/data/record-change.ts`) change la ligne et ajoute les seuls champs changés à la
-   file, dans une même transaction, avec un identifiant généré sur l'appareil.
+   file, dans une même transaction. L'identifiant d'une nouvelle ligne est généré sur l'appareil. Pour
+   plusieurs lignes en tout ou rien, comme « Vider », c'est `recordChanges`.
 3. Les écrans qui lisent cette donnée se mettent à jour. Le réseau n'intervient pas.
 4. Le moteur (`src/data/sync/engine.ts`) voit la file grandir et lance un cycle : il l'envoie par lots de
    100, puis demande ce qui a changé ailleurs.
@@ -236,8 +241,8 @@ Leur format est dans `shared/src/index.ts`. `push` et `pull` portent la version 
 
 | Message | L'appareil envoie | Le serveur répond |
 | --- | --- | --- |
-| `push` | `clientId` et 1 à 100 entrées : numéro, table, ligne, création ou modification, champs changés | le dernier numéro reçu (`lastSeq`) et les refus |
-| `pull` | la version qu'il connaît de chaque liste | les listes qui diffèrent, et celles à retirer (`removed`) |
+| `push` | `clientId` et 1 à 100 entrées : numéro, table (`lists` ou `items`), ligne, création ou modification, champs changés | le dernier numéro reçu (`lastSeq`) et les refus |
+| `pull` | la version qu'il connaît de chaque liste | les listes qui diffèrent, avec leurs articles, et celles à retirer (`removed`) |
 | `events` | rien | pour chaque liste changée : identifiant et version |
 
 | Statut de `push` ou `pull` | Cause |
@@ -252,20 +257,55 @@ Leur format est dans `shared/src/index.ts`. `push` et `pull` portent la version 
 
 Un envoi s'applique en une transaction. Une entrée refusée n'arrête pas les autres ; une erreur imprévue
 annule tout, et l'appareil renverra. Deux modifications d'un même champ : la dernière reçue gagne. Une liste
-supprimée ne change plus : la modification est acceptée, sans effet. À la réception, l'appareil pose l'état
-du serveur, puis remet par-dessus ses modifications en attente.
+ou un article supprimé ne change plus : la modification est acceptée, sans effet. À la réception, l'appareil
+pose l'état du serveur, puis remet par-dessus ses modifications en attente.
+
+Un article ne change jamais de liste : `listId` se donne à la création seulement. Un article créé ou changé
+augmente la version de sa liste : les annonces et la réception se font donc toujours par liste.
+
+Une liste arrive avec ses articles changés depuis la version connue, supprimés compris : ceux-là quittent
+l'appareil. Si l'appareil annonce la version 0, une version plus haute que celle du serveur, ou ne connaît pas
+la liste, elle arrive entière (`complete`) : ses articles non supprimés remplacent ceux de l'appareil, sauf
+ceux qui ont une modification en attente.
 
 ### Les refus
 
-Le serveur refuse une entrée invalide (`invalid`), qui vise une liste inaccessible (`not-found`) ou qui crée
-un identifiant déjà pris (`already-exists`). Il rend l'état actuel de la ligne, s'il est lisible. L'appareil
-retire l'entrée de la file, puis rétablit cet état ; sans lui, il retire la ligne et ce qui l'attendait encore.
+Le serveur refuse une entrée invalide (`invalid`), qui vise une ligne ou une liste inaccessible
+(`not-found`), qui crée un identifiant déjà pris (`already-exists`) ou qui crée un article dans une liste
+supprimée (`list-deleted`). Il rend l'état actuel de la ligne, s'il est lisible. L'appareil retire l'entrée
+de la file, puis rétablit cet état ; sans lui, il retire la ligne et ce qui l'attendait encore.
 
-Un message par liste s'affiche sous l'en-tête jusqu'à « J'ai compris ». Il reste sur l'appareil. Si la
-réponse se perd, les refus ne le sont pas : `sync_clients` garde ceux du dernier envoi et les redonne.
+Quand le serveur n'a pas, ou plus, la liste (elle est refusée sans état, ou la création d'un de ses articles
+est refusée avec `list-deleted` ou `not-found`), l'appareil la retire avec ses articles et tout ce qui les
+attendait, même prévu pour l'envoi suivant. Un seul message pour la liste nomme les articles perdus, ceux
+créés ici que le serveur n'a pas gardés (10 noms au plus, puis « et N autres »). Si la personne avait
+supprimé la liste sur cet appareil, ses articles perdus ne sont pas signalés : elle n'en voulait plus.
+
+Les messages s'affichent sous l'en-tête jusqu'à « J'ai compris ». Ils restent sur l'appareil. Si la réponse
+se perd, les refus ne le sont pas : `sync_clients` garde ceux du dernier envoi et les redonne.
 
 La [conception](superpowers/specs/2026-12-28-serveur-comptes-synchro-design.md) explique ces choix. En cas
 d'écart, le code et cette page font foi.
+
+## L'écran d'une liste
+
+Sur grand écran, les listes restent à gauche et la liste ouverte est à droite. Un téléphone montre l'une ou
+l'autre.
+
+Un article coché est barré tout de suite, mais ne change de place qu'après 1 seconde sans autre cochage, et
+jamais pendant un appui. Des gardes empêchent en plus qu'un appui agisse sur autre chose que ce qui était
+visé. Aucune ne retient le clavier.
+
+| Garde | Ce qu'elle refuse | Où elle est posée |
+| --- | --- | --- |
+| `useIgnoreRepeatedTap` (`src/ui`) | un second appui au même endroit en moins de 500 ms, même sur ce qui a pris la place | autour de toute l'app (`App.tsx`) |
+| `useWholeTap` (`features/items`) | un appui qui finit ailleurs qu'où il a commencé, ou qui suit de moins de 500 ms l'ouverture ou la fermeture du formulaire ✎ ou de la question de « Vider » | autour des articles |
+| `DangerButton` (`src/ui`) | un doigt posé à côté du bouton ; un bouton qui n'est pas au même endroit de l'écran depuis 500 ms, même si c'est l'écran qui a bougé (clavier, zoom) | « Supprimer » un article, « Vider » dans la confirmation |
+
+Deux choix voulus :
+
+- « Vider » supprime aussi un article du panier ouvert en modification, texte tapé compris ;
+- changer de liste abandonne une modification en cours, comme la saisie de la barre d'ajout.
 
 ## Hors ligne
 
@@ -273,13 +313,14 @@ Le service worker met en cache toute l'app au premier chargement. Il n'intercept
 retour de Google afficherait l'app au lieu de joindre le serveur. Une nouvelle version s'applique quand
 l'utilisateur appuie sur « Recharger », ou à la réouverture après avoir fermé tous les onglets de l'app.
 
-Les données sont dans IndexedDB, à travers Dexie, avec une base par compte : les listes (`lists`), la file à
-envoyer (`outbox`), les refus à montrer (`refused`) et l'état de la synchro (`device`). L'app demande au
-navigateur de les garder, mais il peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la
+Les données sont dans IndexedDB, à travers Dexie, avec une base par compte : les listes (`lists`), les
+articles (`items`, ajoutés par la version 2 du schéma), la file à envoyer (`outbox`), les refus à montrer
+(`refused`) et l'état de la synchro (`device`). Chaque liste garde la version reçue du serveur, 0 tant qu'il
+ne l'a pas rendue ou s'il doit la rendre entière. L'app demande au navigateur de garder ces données, mais il peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la
 fermeture du navigateur.
 
-Si la base ne répond pas en 5 secondes, ou si sa lecture échoue, l'écran des listes le dit et propose
-de recharger.
+Si la base ne répond pas en 5 secondes, ou si sa lecture échoue, les listes, la liste ouverte et ses
+articles le disent et proposent de recharger.
 
 ## Tests
 
@@ -313,13 +354,16 @@ L'hébergeur n'est pas choisi. Il faudra :
 
 Limites connues, à traiter ou à accepter :
 
-- restaurer une ancienne sauvegarde ferait disparaître des appareils, sans message, les listes créées depuis,
-  et reviendrait aux anciens noms ;
+- restaurer une ancienne sauvegarde ferait disparaître des appareils, sans message, les listes et les
+  articles créés depuis, et reviendrait aux anciens noms, quantités et cochages ;
+- après une restauration, il faudra aussi forcer chaque appareil à recevoir ses listes entières, et rien ne le
+  fait aujourd'hui : quand la version d'une liste rattrape celle que l'appareil connaît, il ne reçoit pas tout
+  ce qui a changé et peut garder des articles que le serveur n'a pas ;
 - `sync_clients` grossit d'une petite ligne par ouverture de l'app qui envoie des modifications, effacée
   seulement avec le compte ;
 - un flux d'annonces déjà ouvert survit jusqu'à 15 minutes à la fin de sa session (identifiants et versions
   seulement), et le nombre de flux par compte n'est pas limité ;
-- le journal du serveur peut contenir le nom des listes quand une requête SQL échoue ;
+- le journal du serveur peut contenir le nom des listes et des articles quand une requête SQL échoue ;
 - supprimer son compte n'efface pas la copie gardée par un autre appareil, où la session paraît seulement
   expirée ;
 - un serveur arrêté alors que l'appareil a du réseau se voit au bout de 5 minutes au plus, sous le nom

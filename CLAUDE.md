@@ -3,7 +3,8 @@
 Web app de listes de courses partagées, installable (PWA) et utilisable hors ligne. Web uniquement.
 Feuille de route : liste partagée (V1), recettes qui remplissent la liste (V2), import de recettes
 par IA, puis stock simplifié. État actuel : comptes Google et listes personnelles (créer, renommer,
-supprimer), synchronisées entre appareils. Les articles et le partage viendront ensuite.
+supprimer) avec leurs articles (ajouter, cocher, modifier, supprimer, vider le panier), synchronisées
+entre appareils. Le partage viendra ensuite.
 
 ## Commandes
 
