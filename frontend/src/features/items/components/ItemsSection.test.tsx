@@ -320,6 +320,24 @@ test('un cochage qui échoue le dit et décoche la case', async () => {
   expect(box('Lait').checked).toBe(true);
 });
 
+test('un seul message d’échec, le plus récent ; l’autre revient tant que son action n’est pas refaite', async () => {
+  const message = () => screen.queryByRole('alert')?.textContent;
+  await show([milk]);
+  vi.mocked(addItem).mockRejectedValueOnce(new Error('disque plein'));
+  await userEvent.type(newName(), 'Farine{Enter}');
+  expect(message()).toBe(notSaved);
+
+  vi.mocked(setInCart).mockRejectedValueOnce(new Error('disque plein'));
+  await act(async () => void fireEvent.click(box('Lait')));
+  expect(message()).toBe("Le changement n'a pas été enregistré.");
+
+  await act(async () => void fireEvent.click(box('Lait')));
+  expect(message()).toBe(notSaved);
+
+  await userEvent.click(add());
+  expect(message()).toBeUndefined();
+});
+
 test('la ligne qui a le focus change de place : le focus va à la suivante, sinon à la précédente', async () => {
   const change = await showLive([milk, bread, salt]);
   box('Pain').focus();
@@ -486,4 +504,21 @@ test('un appui arrêté compte comme le premier d’un double appui', async () =
 
   expect(setInCart).not.toHaveBeenCalled();
   expect(box('Pain').checked).toBe(false);
+});
+
+test('dans la zone des lignes, l’étiquette d’un champ de texte lui donne toujours le focus', async () => {
+  await show([milk]);
+  // Un formulaire à la place d'une ligne.
+  const label = document.createElement('label');
+  label.htmlFor = 'nom';
+  label.textContent = 'Article';
+  const input = document.createElement('input');
+  input.id = 'nom';
+  screen.getByRole('list', { name: 'À prendre' }).append(label, input);
+
+  await userEvent.click(label);
+
+  expect(document.activeElement).toBe(input);
+  input.remove();
+  label.remove();
 });

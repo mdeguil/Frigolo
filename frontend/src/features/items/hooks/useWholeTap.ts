@@ -7,11 +7,9 @@ const rowOf = (target: EventTarget | null) =>
   target instanceof Element ? target.closest('li') : null;
 
 /**
- * À poser autour des lignes : un appui coche la ligne touchée, et elle seule.
- * - Il ne compte que s'il finit sur la ligne où il a commencé. Une synchro peut faire monter ou descendre
- *   les articles entre les deux, et Chromium donne alors le clic à celui arrivé sous le doigt.
- * - Il ne donne pas le focus à la case : le navigateur ferait défiler l'écran pour la montrer, et l'appui
- *   suivant tomberait sur une autre ligne.
+ * À poser autour des lignes : un appui ne compte que s'il finit sur la ligne où il a commencé. Une synchro
+ * peut faire monter ou descendre les articles entre les deux, et Chromium donne alors le clic à celui
+ * arrivé sous le doigt.
  */
 export function useWholeTap() {
   /** L'appui en cours. */
@@ -52,13 +50,5 @@ export function useWholeTap() {
     event.stopPropagation();
   }
 
-  function onClick(event: MouseEvent) {
-    const label = event.target instanceof Element ? event.target.closest('label') : null;
-    // Sur la case : le clavier, ou le clic envoyé ci-dessous.
-    if (!label || event.target === label.control) return;
-    event.preventDefault();
-    label.control?.click();
-  }
-
-  return { onClickCapture, onClick };
+  return { onClickCapture };
 }

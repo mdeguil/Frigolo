@@ -7,7 +7,7 @@ interface Tap {
   time: number;
   x: number;
   y: number;
-  /** La case que le navigateur va cliquer à son tour, après son étiquette. */
+  /** La case qui va être cliquée à son tour, après son étiquette. */
   labelled: HTMLElement | null;
 }
 
@@ -21,7 +21,8 @@ export function useIgnoreRepeatedTap(): { onClickCapture: (event: MouseEvent) =>
 
   function onClickCapture(event: MouseEvent) {
     const { clientX: x, clientY: y, target } = event;
-    // Pas de position : le clavier, ou dans WebKit le clic relayé à la case, qui n'est alors plus attendu.
+    // Pas de position : le clavier, ou le clic relayé à la case par WebKit ou par l'app. Il n'est alors plus
+    // attendu.
     if (event.detail === 0) {
       if (last.current?.labelled === target) last.current.labelled = null;
       return;

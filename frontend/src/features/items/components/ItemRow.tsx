@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { type MouseEvent, useLayoutEffect, useRef } from 'react';
 import { useSettled } from '@/ui/useSettled';
 import { checkboxId } from '../checkbox-id';
 import type { Item } from '../queries';
@@ -10,6 +10,18 @@ interface ItemRowProps {
   onCheck: (inCart: boolean) => void;
   /** La ligne part avec le focus. */
   onRemoved: () => void;
+}
+
+/**
+ * Un appui coche sans donner le focus à la case : le navigateur ferait défiler l'écran pour la montrer, et
+ * l'appui suivant tomberait sur une autre ligne.
+ */
+function checkWithoutFocus(event: MouseEvent<HTMLLabelElement>) {
+  const { control } = event.currentTarget;
+  // Sur la case : le clavier, ou le clic envoyé ci-dessous.
+  if (event.target === control) return;
+  event.preventDefault();
+  control?.click();
 }
 
 export function ItemRow({ item, isNew, onCheck, onRemoved }: ItemRowProps) {
@@ -31,7 +43,10 @@ export function ItemRow({ item, isNew, onCheck, onRemoved }: ItemRowProps) {
   return (
     <li ref={row} className="flex scroll-mb-add-bar">
       {/* `touch-manipulation` : deux appuis rapides ne zooment pas. */}
-      <label className="flex min-h-touch min-w-0 flex-1 cursor-pointer touch-manipulation select-none items-center gap-3 rounded-card px-4 py-2 has-focus-visible:outline-2 has-focus-visible:outline-primary has-focus-visible:-outline-offset-2">
+      <label
+        onClickCapture={checkWithoutFocus}
+        className="flex min-h-touch min-w-0 flex-1 cursor-pointer touch-manipulation select-none items-center gap-3 rounded-card px-4 py-2 has-focus-visible:outline-2 has-focus-visible:outline-primary has-focus-visible:-outline-offset-2"
+      >
         {/* `pointer-events-none` : l'étiquette reçoit tous les appuis. Chromium attirerait ceux d'un doigt
             vers la case de la ligne voisine. */}
         <input

@@ -27,9 +27,10 @@
   --spacing-safe-bottom: env(safe-area-inset-bottom, 0px);
   /* Marge basse d'un écran. Une barre collée en bas la reprend pour aller jusqu'au bord. */
   --spacing-page-bottom: calc(1.5rem + var(--spacing-safe-bottom));
-  /* Un peu plus que la barre d'ajout avec ses deux messages d'erreur, sur un écran de 320 px : une ligne
-     qui se montre ou prend le focus s'arrête au-dessus. */
-  --spacing-add-bar: calc(14rem + var(--spacing-safe-bottom));
+  /* Une ligne qui se montre ou prend le focus s'arrête au-dessus de la barre d'ajout (109 px) et de son
+     message d'échec sur deux lignes, comme à 320 px (57 px). Le reste : le focus est sur la case, au milieu
+     de sa ligne. */
+  --spacing-add-bar: calc(12.5rem + var(--spacing-safe-bottom));
 }
 
 @layer base {

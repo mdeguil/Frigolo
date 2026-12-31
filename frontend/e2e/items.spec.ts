@@ -50,6 +50,28 @@ async function middleOf(page: Page, name: string) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+/** Plus rien ne s'écrit, comme sur un appareil plein. Rend de quoi libérer la place. */
+async function fillDatabase(page: Page) {
+  const add = await page.evaluateHandle(() => IDBObjectStore.prototype.add);
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.add = () => {
+      throw new DOMException('plein', 'QuotaExceededError');
+    };
+  });
+  return () =>
+    page.evaluate((saved) => {
+      IDBObjectStore.prototype.add = saved;
+    }, add);
+}
+
+/** La hauteur de la page, son défilement et la place de chaque ligne. */
+const readLayout = (page: Page) =>
+  page.evaluate(() => ({
+    height: document.documentElement.scrollHeight,
+    scroll: window.scrollY,
+    rows: [...document.querySelectorAll('main li')].map((row) => row.getBoundingClientRect().top),
+  }));
+
 /**
  * Fait défiler jusqu'à ce qu'un bord coupe une ligne, et rend les lignes visibles les plus proches de ce
  * bord, avec un point à toucher dans leur partie visible.
@@ -57,7 +79,10 @@ async function middleOf(page: Page, name: string) {
 function cutRow(page: Page, edge: 'bar' | 'top', target: 'case' | 'nom') {
   return nameField(page).evaluate(
     (field, { edge, target }) => {
-      const barTop = field.closest('form')?.parentElement?.getBoundingClientRect().top;
+      // Le message d'échec est au-dessus de la barre.
+      const bar =
+        document.querySelector('main [role=alert]') ?? field.closest('form')?.parentElement;
+      const barTop = bar?.getBoundingClientRect().top;
       const boxes = [...document.querySelectorAll<HTMLElement>('main li input[type=checkbox]')];
       const middle = boxes[15]?.closest('li')?.getBoundingClientRect();
       if (barTop === undefined || !middle) throw new Error('Écran incomplet.');
@@ -81,6 +106,17 @@ function cutRow(page: Page, edge: 'bar' | 'top', target: 'case' | 'nom') {
     { edge, target },
   );
 }
+
+/** Retient les cases qui changent, dans l'ordre. */
+const recordToggled = (page: Page) =>
+  page.evaluate(() => {
+    const toggled: string[] = [];
+    Object.assign(window, { toggled });
+    document.addEventListener('change', ({ target }) => {
+      const row = (target as Element).closest('main li');
+      if (row) toggled.push(row.textContent?.match(/Article \d+/)?.[0] ?? '');
+    });
+  });
 
 const resetToggled = (page: Page) =>
   page.evaluate(() => {
@@ -163,16 +199,12 @@ for (const { device, viewport } of sizes) {
       };
       await tabThrough(40);
 
-      // Les messages d'erreur agrandissent la barre, plus encore sur un écran étroit.
-      await page.evaluate(() => {
-        IDBObjectStore.prototype.add = () => {
-          throw new DOMException('plein', 'QuotaExceededError');
-        };
-      });
+      // Le message d'échec cache ce qui est juste au-dessus de la barre, plus encore sur un écran étroit.
+      await fillDatabase(page);
       await nameField(page).fill('Farine');
       await nameField(page).press('Enter');
       await tapItem(page, 'Article 40 fin');
-      await expect(page.getByRole('alert')).toHaveCount(2);
+      await expect(page.getByRole('alert')).toBeVisible();
       for (const width of [viewport.width, 320]) {
         await page.setViewportSize({ ...viewport, width });
         await tabThrough(25);
@@ -187,14 +219,7 @@ for (const { device, viewport } of sizes) {
       await signIn(context);
       const names = Array.from({ length: 30 }, (_, index) => `Article ${index + 1} fin`);
       await openNewList(page, names);
-      await page.evaluate(() => {
-        const toggled: string[] = [];
-        Object.assign(window, { toggled });
-        document.addEventListener('change', ({ target }) => {
-          const row = (target as Element).closest('main li');
-          if (row) toggled.push(row.textContent?.match(/Article \d+/)?.[0] ?? '');
-        });
-      });
+      await recordToggled(page);
       const tap = (x: number, y: number) =>
         device === 'PC' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y);
 
@@ -230,15 +255,11 @@ for (const { device, viewport } of sizes) {
       };
       await tapVisibleRows();
 
-      // Avec les messages d'erreur, la barre est plus haute.
-      await page.evaluate(() => {
-        IDBObjectStore.prototype.add = () => {
-          throw new DOMException('plein', 'QuotaExceededError');
-        };
-      });
+      // Avec un message d'échec au-dessus de la barre.
+      await fillDatabase(page);
       await nameField(page).press('Enter');
       await tapItem(page, 'Article 1 fin');
-      await expect(page.getByRole('alert')).toHaveCount(2);
+      await expect(page.getByRole('alert')).toBeVisible();
       await tapVisibleRows();
     });
 
@@ -400,7 +421,10 @@ for (const { device, viewport } of sizes) {
           await expect(part).toBeInViewport({ ratio: 1 });
         }
       }
-      await tapItem(page, name);
+      // Sur la case même : un long nom ne doit pas la pousser hors de sa ligne.
+      const box = await itemBox(page, name).boundingBox();
+      if (!box) throw new Error('Case invisible.');
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await expect(inCart(page)).toBeChecked();
       expect(await overflows(page)).toBe(false);
     });
@@ -458,6 +482,65 @@ for (const { device, viewport } of sizes) {
       await expect(inCart(page)).toHaveAccessibleName(/Lait/);
     });
   });
+}
+
+for (const { device, viewport } of [
+  ...sizes,
+  { device: 'petit téléphone', viewport: { width: 320, height: 568 } },
+]) {
+  for (const isFreed of [true, false]) {
+    test(`${device}, page tout en bas : un message d’échec ne déplace rien, ${isFreed ? 'puis l’enregistrement remarche' : 'la base reste pleine'}`, async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await page.setViewportSize(viewport);
+      await signIn(context);
+      const names = Array.from({ length: 20 }, (_, index) => `Article ${index + 1} fin`);
+      await openNewList(page, names);
+      await recordToggled(page);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const layout = await readLayout(page);
+      const free = await fillDatabase(page);
+
+      await nameField(page).fill('Farine');
+      await nameField(page).press('Enter');
+      await expect(page.getByRole('alert')).toHaveText("L'article n'a pas été enregistré.");
+      expect(await readLayout(page)).toEqual(layout);
+      expect(await isUncovered(itemRow(page, 'Article 20 fin'))).toBe(true);
+
+      // Un seul message, le plus récent.
+      const last = await middleOf(page, 'Article 20 fin');
+      await page.mouse.click(last.x, last.y);
+      await expect(page.getByRole('alert')).toHaveText("Le changement n'a pas été enregistré.");
+      expect(await readLayout(page)).toEqual(layout);
+      expect(await isUncovered(itemRow(page, 'Article 20 fin'))).toBe(true);
+
+      // Jusqu'à son bord, la dernière ligne répond. Au-delà du délai où un second appui est ignoré.
+      await page.waitForTimeout(500);
+      await resetToggled(page);
+      const row = await itemRow(page, 'Article 20 fin').boundingBox();
+      if (!row) throw new Error('Ligne invisible.');
+      await page.mouse.click(last.x, row.y + row.height - 2);
+      expect((await readTap(page)).toggled).toEqual(['Article 20']);
+      await expect(page.getByRole('alert')).toHaveText("Le changement n'a pas été enregistré.");
+
+      if (isFreed) await free();
+      const first = await middleOf(page, 'Article 18 fin');
+      const second = await middleOf(page, 'Article 17 fin');
+      await resetToggled(page);
+      await page.mouse.click(first.x, first.y);
+      await page.waitForTimeout(120);
+      await page.mouse.click(second.x, second.y);
+      expect((await readTap(page)).toggled).toEqual(['Article 18', 'Article 17']);
+      expect(await readLayout(page)).toEqual(layout);
+      // L'article, lui, n'est toujours pas enregistré.
+      await expect(page.getByRole('alert')).toHaveText(
+        isFreed ? "L'article n'a pas été enregistré." : "Le changement n'a pas été enregistré.",
+      );
+      expect(await savedInCart(page)).toEqual(isFreed ? ['Article 17 fin', 'Article 18 fin'] : []);
+    });
+  }
 }
 
 test('un double appui sur une liste ne coche pas l’article apparu dessous', async ({
@@ -623,7 +706,7 @@ for (const { start, arrived, move } of movesUnderFinger) {
     await release();
     // Un second appui aussitôt : même entier, il fait partie du même geste. WebKit n'envoie aucun clic
     // quand la ligne touchée a disparu : il n'y a alors pas de premier appui à retenir.
-    if (browserName === 'chromium') {
+    if (browserName === 'chromium' || start !== 'la première ligne') {
       const releaseAgain = await press(page, browserName, x, y);
       await releaseAgain();
     }
@@ -665,11 +748,7 @@ test('une base pleine : l’écran le dit, garde la saisie et ne montre pas de f
   await signIn(context);
   await openNewList(page, ['Lait']);
   await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
-  await page.evaluate(() => {
-    IDBObjectStore.prototype.add = () => {
-      throw new DOMException('plein', 'QuotaExceededError');
-    };
-  });
+  await fillDatabase(page);
 
   await nameField(page).fill('Farine');
   await quantityField(page).fill('500 g');

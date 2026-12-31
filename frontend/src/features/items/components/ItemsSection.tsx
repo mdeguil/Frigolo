@@ -3,6 +3,7 @@ import { Button } from '@/ui/Button';
 import { checkboxId } from '../checkbox-id';
 import { useChecks } from '../hooks/useChecks';
 import { useItems } from '../hooks/useItems';
+import { useLastFailure } from '../hooks/useLastFailure';
 import { useNeighbourFocus } from '../hooks/useNeighbourFocus';
 import { usePlacement } from '../hooks/usePlacement';
 import { useWholeTap } from '../hooks/useWholeTap';
@@ -24,7 +25,10 @@ const itemsStyle = 'flex flex-col divide-y divide-ink-muted/20 rounded-card bg-s
 export function ItemsSection({ listId, onFocusLost }: ItemsSectionProps) {
   const state = useItems(listId);
   const isReady = state.status === 'ready';
-  const { items, check, hasFailed } = useChecks(isReady ? state.data : NO_ITEMS);
+  const { message, report } = useLastFailure();
+  const { items, check } = useChecks(isReady ? state.data : NO_ITEMS, (hasFailed) =>
+    report("Le changement n'a pas été enregistré.", hasFailed),
+  );
   const { toTake, inCart } = usePlacement(items);
   const handleRowRemoved = useNeighbourFocus([toTake, inCart], onFocusLost);
   const wholeTap = useWholeTap();
@@ -74,7 +78,9 @@ export function ItemsSection({ listId, onFocusLost }: ItemsSectionProps) {
       )}
       {isReady && (
         <>
-          <div {...wholeTap} className="flex flex-col gap-6">
+          {/* `pb-9` : avec l'écart de la colonne, 60 px. Tout en bas de la page, un message d'échec sur deux
+              lignes (57 px) ne cache pas la dernière. */}
+          <div {...wholeTap} className="flex flex-col gap-6 pb-9">
             {items.length === 0 && <p className="text-ink-muted">Aucun article pour l'instant.</p>}
             {toTake.length > 0 && (
               <ul aria-label="À prendre" className={itemsStyle}>
@@ -93,13 +99,21 @@ export function ItemsSection({ listId, onFocusLost }: ItemsSectionProps) {
             )}
           </div>
           {/* Elle va jusqu'au bord de l'écran, sous lequel les lignes passent. */}
-          <div className="sticky bottom-0 -mx-1 mt-auto -mb-page-bottom flex flex-col gap-2 border-ink-muted/20 border-t bg-background px-1 pt-3 pb-page-bottom">
-            {hasFailed && (
-              <p role="alert" className="text-danger">
-                Le changement n'a pas été enregistré.
+          <div className="sticky bottom-0 -mx-1 mt-auto -mb-page-bottom border-ink-muted/20 border-t bg-background px-1 pt-3 pb-page-bottom">
+            {/* Par-dessus les lignes : ni son arrivée ni son départ ne les déplace sous le doigt. */}
+            {message && (
+              <p
+                role="alert"
+                className="absolute inset-x-0 bottom-full border-ink-muted/20 border-t bg-background px-1 pt-2 text-danger"
+              >
+                {message}
               </p>
             )}
-            <NewItemForm listId={listId} onAdded={setAddedId} />
+            <NewItemForm
+              listId={listId}
+              onAdded={setAddedId}
+              onFailedChange={(hasFailed) => report("L'article n'a pas été enregistré.", hasFailed)}
+            />
           </div>
         </>
       )}

@@ -7,11 +7,11 @@ const REREAD_DELAY = 1_000;
 
 /**
  * Un article se montre coché dès l'appui, sans attendre que la base soit écrite puis relue. Chaque
- * article a sa propre écriture : aucune n'en bloque une autre.
+ * article a sa propre écriture : aucune n'en bloque une autre. `onFailedChange` reçoit `false` à chaque
+ * appui, puis `true` s'il échoue.
  */
-export function useChecks(savedItems: Item[]) {
+export function useChecks(savedItems: Item[], onFailedChange: (hasFailed: boolean) => void) {
   const [checks, setChecks] = useState<ReadonlyMap<string, boolean>>(new Map());
-  const [hasFailed, setFailed] = useState(false);
   /** Le dernier appui sur chaque article : lui seul décide de la suite. */
   const lastTaps = useRef(new Map<string, symbol>());
 
@@ -24,16 +24,16 @@ export function useChecks(savedItems: Item[]) {
     };
     lastTaps.current.set(id, tap);
     setChecks((current) => new Map(current).set(id, inCart));
-    setFailed(false);
+    onFailedChange(false);
     try {
       await setInCart(id, inCart);
       setTimeout(showSaved, REREAD_DELAY);
     } catch {
-      if (isLast()) setFailed(true);
+      if (isLast()) onFailedChange(true);
       showSaved();
     }
   }
 
   const items = savedItems.map((item) => ({ ...item, inCart: checks.get(item.id) ?? item.inCart }));
-  return { items, check, hasFailed };
+  return { items, check };
 }
