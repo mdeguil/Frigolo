@@ -50,7 +50,8 @@ Téléphone                          PC
 
 - **La liste ne bouge pas sous le doigt.** Un article coché est barré tout de suite, mais ne rejoint « Dans le
   panier » qu'après une seconde sans autre cochage. Sinon, les lignes remontent et l'appui suivant touche le mauvais
-  article. Un second appui au même endroit en moins de 500 ms est ignoré, dans toute l'app.
+  article. Quand elles viennent de bouger, un appui est ignoré pendant 300 ms : il visait l'ancienne place, et il se
+  refait. Un second appui au même endroit en moins de 500 ms est ignoré, dans toute l'app.
 - **Le formulaire d'ajout reste visible** en bas de l'écran, au-dessus de la barre du téléphone.
 - **Le repère ◌** d'un article dit que lui n'est pas encore envoyé. Celui d'une liste ne parle que de son nom. L'état de
   la synchro, en haut, compte le tout.

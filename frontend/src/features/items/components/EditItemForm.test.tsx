@@ -438,6 +438,15 @@ test('juste après l’ouverture ou la fermeture, un appui ne coche pas l’arti
   expect(await readSent()).toHaveLength(2);
 });
 
+test('juste après l’ouverture, toucher un champ du formulaire lui donne le focus', async () => {
+  await renderItems([milk]);
+  await press(edit('Lait'));
+
+  await userEvent.click(field('Lait', 'Quantité'));
+
+  expect(document.activeElement).toBe(field('Lait', 'Quantité'));
+});
+
 test('un appui commencé sur « Annuler » ne supprime pas, même fini sur « Supprimer »', async () => {
   const { readKept } = await renderItems([milk, bread]);
   await press(edit('Lait'));

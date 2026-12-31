@@ -280,6 +280,7 @@ for (const { device, viewport } of sizes) {
       await expect(inCart(page)).toHaveAccessibleName(/Lait/);
       expect(await savedInCart(page)).toEqual(['Lait']);
 
+      await letSettle(page);
       await tapItem(page, 'Lait');
       await expect(itemBox(page, 'Lait')).not.toBeChecked();
       await expect(toTake(page)).toHaveCount(3);
@@ -335,6 +336,8 @@ for (const { device, viewport } of sizes) {
       await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(3);
       // Un cochage de trop doit se voir, et non être refusé à son tour.
       await page.unroute('**/api/sync/push');
+      // Le départ de « Farine » n'est plus récent : seul le double appui peut arrêter le second.
+      await letSettle(page);
 
       const tap = () => (device === 'PC' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y));
       await tap();
@@ -454,6 +457,7 @@ for (const { device, viewport } of sizes) {
       await tapItem(page, 'Lait');
       await tapItem(page, 'Pain');
       await expect(inCart(page)).toHaveCount(2);
+      await letSettle(page);
       await tapItem(page, 'Pain');
       await expect(inCart(page)).toHaveCount(1);
       await page.reload();
@@ -552,6 +556,41 @@ test('un double appui sur une liste ne coche pas l’article apparu dessous', as
   await page.waitForTimeout(300);
   await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(0);
   expect(await savedInCart(page)).toEqual([]);
+});
+
+test('à environ un appui par seconde, un article sur deux : aucun autre n’est coché', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(context);
+  const names = Array.from({ length: 11 }, (_, index) => `Article ${index + 1}`);
+  await openNewList(
+    page,
+    names.map((name) => `${name} fin`),
+  );
+  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+  await recordToggled(page);
+  const wanted = names.filter((_, index) => index % 2 === 0);
+
+  // La liste remonte 1 s après un cochage : le doigt est alors déjà parti vers la place qu'il a vue.
+  let next = Date.now() + 1_100;
+  const waitUntil = (time: number) => page.waitForTimeout(Math.max(0, time - Date.now()));
+  let toggled: string[] = [];
+  // Un appui sans effet se voit, et se refait : deux essais par article suffisent.
+  for (let tap = 0; tap < wanted.length * 2 && toggled.length < wanted.length; tap += 1) {
+    await waitUntil(next - 200);
+    const { x, y } = await middleOf(page, `${wanted[toggled.length]} fin`);
+    await waitUntil(next);
+    next += 1_100;
+    await page.mouse.click(x, y);
+    ({ toggled } = await readTap(page));
+    expect(toggled).toEqual(wanted.slice(0, toggled.length));
+  }
+
+  expect(toggled).toEqual(wanted);
+  await expect(inCart(page)).toHaveCount(wanted.length);
 });
 
 test('changer de liste sur grand écran avec une saisie en cours n’ajoute rien à la mauvaise liste', async ({
@@ -657,6 +696,7 @@ for (const { start, arrived, move } of movesUnderFinger) {
     await tapItem(page, 'Thé');
     await expect(inCart(page)).toHaveCount(2);
     await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
+    await letSettle(page);
     const title = await page.getByRole('heading', { name: 'Dans le panier (2)' }).boundingBox();
     const last = await itemRow(page, 'Thé').boundingBox();
     if (!title || !last) throw new Error('Panier invisible.');

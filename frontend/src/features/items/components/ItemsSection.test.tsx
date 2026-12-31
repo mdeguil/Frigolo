@@ -32,6 +32,7 @@ function item(name: string, other: Partial<Item> = {}): Item {
 const milk = item('Lait', { quantity: '2' });
 const bread = item('Pain');
 const salt = item('Sel');
+const eggsInCart = item('Œufs', { inCart: true });
 
 beforeEach(() => {
   vi.mocked(getItems).mockReset().mockResolvedValue([milk]);
@@ -456,6 +457,7 @@ test('un appui commencé sur une ligne ne coche pas celle qui a pris sa place', 
   expect(box('Pain').checked).toBe(false);
 
   // Un appui entier sur la même ligne, ou sans début connu (lecteur d'écran), la coche.
+  await wait(300);
   fireEvent.pointerDown(screen.getByText('Pain'));
   tap('Pain');
   expect(box('Pain').checked).toBe(true);
@@ -487,6 +489,137 @@ test('un appui coche sans donner le focus à la case : l’écran défilerait', 
   expect(document.activeElement).toBe(document.body);
 });
 
+// L'horloge des gardes n'avance qu'à la demande. Les attentes de la base et de l'écran restent réelles.
+const freezeClock = () => vi.useFakeTimers({ toFake: ['performance'] });
+
+/** Le temps qu'un article coché ou décoché change de place. */
+const showsPlaces = () => wait(1_050);
+
+/** Un appui entier, au doigt ou à la souris, avec le focus que le navigateur donne à ce qu'il touche. */
+const tapWhole = (name: string) => userEvent.click(screen.getByText(name));
+
+test('un article passé dans le panier : l’appui qui suit de moins de 300 ms ne coche pas la ligne remontée', async () => {
+  freezeClock();
+  await show([milk, bread, salt]);
+  await userEvent.click(newName());
+  fireEvent.click(box('Lait'));
+  await showsPlaces();
+  expect(inCart()).toEqual(['Lait']);
+
+  await tapWhole('Pain');
+  vi.advanceTimersByTime(299);
+  await tapWhole('Pain');
+  expect(box('Pain').checked).toBe(false);
+  // L'appui refusé n'interrompt pas une saisie.
+  expect(document.activeElement).toBe(newName());
+
+  vi.advanceTimersByTime(1);
+  await tapWhole('Pain');
+  expect(box('Pain').checked).toBe(true);
+  expect(vi.mocked(setInCart).mock.calls).toEqual([
+    [milk.id, true],
+    [bread.id, true],
+  ]);
+});
+
+test.each([
+  ['supprimé au-dessus', [milk, bread, salt], [bread, salt], 'Sel'],
+  // Tout en bas de la page, le navigateur fait alors redescendre les autres.
+  ['supprimé en dernier', [milk, bread], [milk], 'Lait'],
+  ['ajouté au-dessus', [bread, salt], [milk, bread, salt], 'Sel'],
+  ['ajouté en dernier, au-dessus du panier', [milk, eggsInCart], [milk, bread, eggsInCart], 'Œufs'],
+  ['passé sous le titre du panier', [milk, bread], [milk, { ...bread, inCart: true }], 'Pain'],
+  [
+    'sorti du panier',
+    [milk, eggsInCart, bread],
+    [milk, { ...eggsInCart, inCart: false }, bread],
+    'Pain',
+  ],
+  ['remplacé par un nouveau', [milk], [bread], 'Pain'],
+])(
+  'un article %s ailleurs : l’appui qui suit de moins de 300 ms ne compte pas',
+  async (_, before, after, name) => {
+    freezeClock();
+    const change = await showLive(before);
+    await change({ items: after });
+    await showsPlaces();
+    const { checked } = box(name);
+
+    await tapWhole(name);
+    vi.advanceTimersByTime(299);
+    await tapWhole(name);
+    expect(box(name).checked).toBe(checked);
+    expect(setInCart).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    await tapWhole(name);
+    expect(box(name).checked).toBe(!checked);
+  },
+);
+
+test.each([
+  ['le premier affichage', [milk, eggsInCart], [milk, eggsInCart], 'Lait'],
+  ['un ajout en dernier, panier vide', [milk], [milk, bread], 'Lait'],
+  ['un premier article dans le panier', [milk], [milk, eggsInCart], 'Lait'],
+  [
+    'un nom, une quantité ou un envoi',
+    [milk],
+    [{ ...milk, name: 'Lait bio', quantity: '3', pending: true }],
+    'Lait bio',
+  ],
+])('%s ne déplace rien : l’appui compte aussitôt', async (_, before, after, name) => {
+  freezeClock();
+  const change = await showLive(before);
+  await change({ items: after });
+
+  await tapWhole(name);
+
+  expect(box(name).checked).toBe(true);
+});
+
+test('juste après un déplacement, ✎ et « Vider » ne répondent pas non plus au doigt', async () => {
+  freezeClock();
+  const change = await showLive([milk, bread, eggsInCart]);
+  await userEvent.click(newName());
+  await change({ items: [bread, eggsInCart] });
+  const edit = screen.getByRole('button', { name: 'Modifier Pain' });
+  const empty = screen.getByRole('button', { name: 'Vider' });
+
+  await userEvent.click(edit);
+  await userEvent.click(empty);
+  expect(screen.queryByRole('form', { name: 'Modifier Pain' })).toBeNull();
+  expect(screen.queryByText(/C'est définitif/)).toBeNull();
+  expect(document.activeElement).toBe(newName());
+
+  vi.advanceTimersByTime(300);
+  await userEvent.click(empty);
+  expect(screen.getByText(/C'est définitif/)).toBeTruthy();
+});
+
+test('juste après un déplacement, le clavier et un lecteur d’écran cochent toujours', async () => {
+  freezeClock();
+  const change = await showLive([milk, bread, salt]);
+  await change({ items: [bread, salt] });
+
+  box('Pain').focus();
+  await userEvent.keyboard(' ');
+  expect(box('Pain').checked).toBe(true);
+  // Un lecteur d'écran clique sans début d'appui.
+  tap('Sel');
+  expect(box('Sel').checked).toBe(true);
+});
+
+test('un appui commencé avant un déplacement et fini sur la même ligne compte', async () => {
+  freezeClock();
+  const change = await showLive([milk, eggsInCart]);
+
+  fireEvent.pointerDown(screen.getByText('Lait'));
+  await change({ items: [milk, bread, eggsInCart] });
+  tap('Lait');
+
+  expect(box('Lait').checked).toBe(true);
+});
+
 test('un clic droit n’est pas un début d’appui', async () => {
   await show([milk, bread]);
 
@@ -504,6 +637,8 @@ test('un appui arrêté compte comme le premier d’un double appui', async () =
 
   fireEvent.pointerDown(screen.getByText('Lait'));
   await change({ items: [bread] });
+  // Le déplacement n'est plus récent : seul le double appui peut arrêter le second.
+  await wait(300);
   tap('Pain');
   fireEvent.pointerDown(screen.getByText('Pain'));
   tap('Pain');

@@ -25,6 +25,8 @@ interface ItemsSectionProps {
 
 const NO_ITEMS: Item[] = [];
 
+const idsOf = (items: Item[]) => items.map(({ id }) => id);
+
 /** Les articles de la liste ouverte, et la barre d'ajout collée en bas de l'écran. */
 export function ItemsSection({ listId, onFocusLost }: ItemsSectionProps) {
   const state = useItems(listId);
@@ -37,7 +39,10 @@ export function ItemsSection({ listId, onFocusLost }: ItemsSectionProps) {
   const { toTake, inCart } = usePlacement(items, editing.request?.itemId);
   const cartQuestion = useCartQuestion(inCart);
   const giveFocusToNeighbour = useNeighbourFocus([toTake, inCart], onFocusLost);
-  const wholeTap = useWholeTap([editing.request, cartQuestion.itemIds.length > 0]);
+  const wholeTap = useWholeTap(
+    [editing.request, cartQuestion.itemIds.length > 0],
+    [...idsOf(toTake), ...(inCart.length > 0 ? ['cart-title', ...idsOf(inCart)] : [])],
+  );
 
   /** Les articles déjà montrés : passé dans le panier, une ligne n'est pas nouvelle. */
   const knownIds = useRef<Set<string>>(undefined);

@@ -470,6 +470,7 @@ test('un texte tapé survit à tout, sauf à « Annuler », Échap ou « Supprim
   // Une synchro, un autre article coché, un autre ✎, un ajout.
   await deleteItemElsewhere(page, 'Lait');
   await expect(itemBox(page, 'Lait')).toHaveCount(0);
+  await letSettle(page);
   await tapItem(page, 'Sel');
   await expect(inCart(page)).toHaveCount(1);
   await letSettle(page);
@@ -477,6 +478,7 @@ test('un texte tapé survit à tout, sauf à « Annuler », Échap ou « Supprim
   await expect(articleField(page)).toBeFocused();
   await letSettle(page);
   await addItem(page, 'Farine');
+  await letSettle(page);
   await expect(articleField(page)).toHaveValue('Pain complet');
 
   // Une base pleine.

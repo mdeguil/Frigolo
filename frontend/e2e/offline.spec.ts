@@ -1,6 +1,15 @@
 import { openDevice } from './support/devices';
 import { expect, test } from './support/fixtures';
-import { addItem, inCart, itemBox, itemRow, openNewList, tapItem, toTake } from './support/items';
+import {
+  addItem,
+  inCart,
+  itemBox,
+  itemRow,
+  letSettle,
+  openNewList,
+  tapItem,
+  toTake,
+} from './support/items';
 import {
   createList,
   deleteList,
@@ -72,6 +81,7 @@ for (const { device, viewport } of [
     await tapItem(page, 'Lait');
     await tapItem(page, 'Pain');
     await expect(inCart(page)).toHaveCount(2);
+    await letSettle(page);
     await tapItem(page, 'Pain');
     await expect(inCart(page)).toHaveCount(1);
     await page.reload();

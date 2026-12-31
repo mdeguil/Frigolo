@@ -4,6 +4,7 @@ import { openDevice, waitForFullPull } from './support/devices';
 import { expect, test } from './support/fixtures';
 import {
   addItem,
+  inCart,
   itemBox,
   itemRow,
   letSettle,
@@ -39,6 +40,8 @@ test('un article ajouté, coché, modifié puis supprimé suit sur l’autre app
   await tapItem(page, 'Lait');
   await expect(itemBox(other, 'Lait')).toBeChecked(soon);
 
+  await expect(inCart(page)).toHaveCount(1);
+  await letSettle(page);
   const form = await openForm(page, 'Lait');
   await form.getByRole('textbox', { name: 'Article' }).fill('Lait entier');
   await form.getByRole('textbox', { name: 'Quantité' }).fill('2 L');

@@ -303,7 +303,7 @@ visé. Aucune ne bloque une action faite au clavier (Entrée, Espace).
 | Garde | Ce qu'elle refuse | Où elle est posée |
 | --- | --- | --- |
 | `useIgnoreRepeatedTap` (`src/ui`) | un second appui au même endroit en moins de 500 ms, même sur ce qui a pris la place | autour de toute l'app (`App.tsx`) |
-| `useWholeTap` (`features/items`) | un appui qui finit ailleurs qu'où il a commencé, ou qui suit de moins de 500 ms l'ouverture ou la fermeture du formulaire ✎ ou de la question de « Vider » | autour des articles |
+| `useWholeTap` (`features/items`) | un appui qui finit ailleurs qu'où il a commencé ; qui commence moins de 500 ms après l'ouverture ou la fermeture du formulaire ✎ ou de la question de « Vider » ; ou moins de 300 ms après qu'un article a changé de place ou est parti, ici ou sur un autre appareil. Un article ajouté après tous les autres, panier vide, n'en déplace aucun | autour des articles |
 | `DangerButton` (`src/ui`) | un doigt posé à côté du bouton ; un bouton qui n'est pas au même endroit de l'écran depuis 500 ms, même si c'est l'écran qui a bougé (clavier, zoom) | « Supprimer » un article, « Vider » dans la confirmation |
 
 Deux choix voulus :
