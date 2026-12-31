@@ -160,6 +160,16 @@ test('renomme, puis rend le focus à ⋯', async () => {
   expect(document.activeElement).toBe(button(options));
 });
 
+test('Tab puis Entrée après le nom enregistre, comme pour un article', async () => {
+  show();
+  await choose('Renommer');
+
+  await userEvent.keyboard('Marché{Tab}{Enter}');
+
+  expect(renameList).toHaveBeenCalledExactlyOnceWith('1', 'Marché');
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
 test.each(['Annuler', 'Échap'])('« %s » annule le renommage et rend le focus', async (way) => {
   show();
   await choose('Renommer');

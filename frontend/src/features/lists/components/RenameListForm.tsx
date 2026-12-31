@@ -58,12 +58,13 @@ export function RenameListForm({ list, onClose }: RenameListFormProps) {
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      <div className="flex justify-end gap-2">
-        <Button variant="secondary" disabled={isSaving} onClick={onClose}>
-          Annuler
-        </Button>
+      {/* « Enregistrer » d'abord : Tab puis Entrée après le nom enregistre. À l'écran, l'ordre est inversé. */}
+      <div className="flex flex-row-reverse gap-2">
         <Button type="submit" disabled={isSaving || !parsed.success}>
           Enregistrer
+        </Button>
+        <Button variant="secondary" disabled={isSaving} onClick={onClose}>
+          Annuler
         </Button>
       </div>
       {status === 'failed' && (
