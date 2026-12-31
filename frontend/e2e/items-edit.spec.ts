@@ -418,7 +418,10 @@ test('un appui refusé sur un bouton qui supprime ne prend pas le focus : la sai
   await page.keyboard.press('Enter');
   await expect(itemBox(page, 'Pains')).toBeVisible();
 
+  // Le formulaire vient de se fermer : trop tôt, l'appui n'ouvrirait pas la question.
+  await letSettle(page);
   await emptyButton(page).click();
+  await expect(question(page)).toBeVisible();
   await letSettle(page);
   await tapRefused(emptyButton(page));
   await expect(cancelButton(page)).toBeFocused();

@@ -141,6 +141,8 @@ test('la liste ouverte, supprimée ailleurs, le dit', async ({
   await listening;
   const other = await openDevice({ browser, baseURL, signIn }, user);
   await expect(listRow(other, 'Courses')).toBeVisible();
+  // Un article encore à envoyer serait refusé, et dit perdu : ce n'est pas le sujet.
+  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
 
   await deleteList(other, 'Courses');
 
@@ -208,15 +210,17 @@ test('un refus reçu pendant le dernier envoi arrête la déconnexion, le temps 
       "Une modification n'a pas pu être enregistrée. Lis le message en haut de l'écran, puis déconnecte-toi.",
     ),
   ).toBeVisible();
-  await expect(
-    page.getByText('«\u00a0Courses\u00a0» a été supprimée. Articles non gardés\u00a0: Lait.'),
-  ).toBeVisible();
+  const message = page.getByText(
+    '«\u00a0Courses\u00a0» a été supprimée. Articles non gardés\u00a0: Lait.',
+  );
+  await expect(message).toBeVisible();
   await expect(page).toHaveURL('/account');
   await expect(page.getByText(user.email)).toBeVisible();
   expect(await accountDatabases(page)).toHaveLength(1);
 
   await letSettle(page);
   await page.getByRole('button', { name: "J'ai compris" }).click();
+  await expect(message).toHaveCount(0);
   await signOut.click();
 
   await expect(page).toHaveURL('/login');

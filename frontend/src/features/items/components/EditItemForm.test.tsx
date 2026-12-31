@@ -154,6 +154,8 @@ test('nom vide : Tab s’arrête sur « Enregistrer », Entrée n’y fait rien,
   await settle();
 
   expect(document.activeElement).toBe(button('Enregistrer'));
+  // Pas même un essai, dont l'échec se dirait.
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(field('Lait', 'Quantité').value).toBe('3');
   expect(await readSent()).toEqual([]);
 });
