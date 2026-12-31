@@ -43,7 +43,7 @@ Téléphone                          PC
 | Toucher une liste | Elle s'ouvre, à l'adresse `/lists/:listId` |
 | Ajouter | Nom, quantité facultative, puis Entrée ou « + ». Le curseur revient sur le nom et l'article ajouté est visible |
 | Toucher la ligne d'un article | Il passe dans le panier, ou en sort |
-| ✎ | La ligne devient un formulaire : nom, quantité, « Enregistrer », « Annuler », « Supprimer » (seul sous les deux autres sur téléphone) |
+| ✎ | La ligne devient un formulaire : nom, quantité, puis « Supprimer » à gauche, « Annuler » et « Enregistrer » à droite (sur téléphone, « Supprimer » est seul en dessous). Tab passe par « Enregistrer », « Annuler », puis « Supprimer » |
 | « Supprimer » un article | Il part sans confirmation |
 | « Vider » | Une confirmation, puis les articles montrés dans le panier sont supprimés |
 | ⋯ | « Renommer » et « Supprimer la liste ». Ces deux boutons quittent l'écran « Mes listes » |

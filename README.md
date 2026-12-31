@@ -5,9 +5,9 @@ pas d'App Store ni de Play Store.
 
 On peut pour l'instant se connecter avec Google, gérer son compte, et créer, renommer et supprimer ses
 listes. Dans une liste, on ajoute des articles avec leur quantité, on les coche (ils passent « Dans le
-panier »), on les modifie, on les supprime et on vide le panier. Tout marche avec ou sans réseau et se
-synchronise entre les appareils. Une liste ne se partage pas encore. Les couleurs et l'icône sont
-provisoires.
+panier »), on les modifie, on les supprime et on vide le panier. Les listes et les articles s'utilisent avec
+ou sans réseau, et se synchronisent entre les appareils. Une liste ne se partage pas encore. Les couleurs et
+l'icône sont provisoires.
 
 ## Organisation
 

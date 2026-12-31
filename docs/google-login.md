@@ -126,7 +126,7 @@ l'app.
   compte ») n'est pas caché par l'encoche.
 - [ ] En mode avion, ouvrir l'app par son icône, ouvrir une liste, ajouter et cocher des articles.
   **Attendu :** tout marche, et les articles sont toujours là après avoir fermé et rouvert l'app.
-- [ ] Toucher « Nouvel article », clavier ouvert. **Attendu :** la barre d'ajout reste visible au-dessus
+- [ ] Toucher « Nouvel article » : le clavier s'ouvre. **Attendu :** la barre d'ajout reste visible au-dessus
   du clavier.
 - [ ] Ajouter plusieurs articles à la suite. **Attendu :** le clavier reste ouvert après chaque ajout.
 - [ ] Cocher vite deux articles différents. **Attendu :** ces deux-là sont cochés, aucun autre.

@@ -153,8 +153,8 @@ Tout vient de variables d'environnement, listées dans `backend/.env.example`. E
   un autre onglet bloque l'effacement plus de 2 secondes, il est refait au prochain démarrage. Un compte
   supprimé quitte l'appareil avant cette attente : recharger la page ne le ramène pas.
 - Se déconnecter tente d'abord un dernier envoi, 10 secondes au plus. Si cet envoi vide la file mais
-  rapporte un refus, la déconnexion s'arrête : la personne lit d'abord le message, qui partirait avec la
-  base, puis recommence. S'il reste des modifications, l'app demande avant de les perdre. Si d'autres
+  rapporte un refus à lire, la déconnexion s'arrête : la personne lit d'abord le message, qui partirait avec
+  la base, puis recommence. S'il reste des modifications, l'app demande avant de les perdre. Si d'autres
   s'ajoutent pendant la demande, rien n'est effacé : le compte reste, session expirée, et l'app redemande
   avec le nouveau nombre.
 - Une session expirée n'efface rien. Si une autre personne se connecte alors que des modifications
@@ -268,6 +268,9 @@ l'appareil. Si l'appareil annonce la version 0, une version plus haute que celle
 la liste, elle arrive entière (`complete`) : ses articles non supprimés remplacent ceux de l'appareil, sauf
 ceux qui ont une modification en attente.
 
+Une liste supprimée arrive sans aucun article, et un appareil qui ne la connaît pas ne la reçoit pas. C'est
+l'appareil qui retire alors ses articles, sauf ceux qu'il a créés et pas encore envoyés.
+
 ### Les refus
 
 Le serveur refuse une entrée invalide (`invalid`), qui vise une ligne ou une liste inaccessible
@@ -278,8 +281,9 @@ de la file, puis rétablit cet état ; sans lui, il retire la ligne et ce qui l'
 Quand le serveur n'a pas, ou plus, la liste (elle est refusée sans état, ou la création d'un de ses articles
 est refusée avec `list-deleted` ou `not-found`), l'appareil la retire avec ses articles et tout ce qui les
 attendait, même prévu pour l'envoi suivant. Un seul message pour la liste nomme les articles perdus, ceux
-créés ici que le serveur n'a pas gardés (10 noms au plus, puis « et N autres »). Si la personne avait
-supprimé la liste sur cet appareil, ses articles perdus ne sont pas signalés : elle n'en voulait plus.
+créés ici que le serveur n'a pas gardés (10 noms au plus, puis « et N autres »). Ceux qui ont été créés puis
+supprimés ici ne sont pas nommés, et sans article à nommer il peut n'y avoir aucun message. Si la personne
+avait supprimé la liste sur cet appareil, ses articles perdus ne sont pas signalés : elle n'en voulait plus.
 
 Les messages s'affichent sous l'en-tête jusqu'à « J'ai compris ». Ils restent sur l'appareil. Si la réponse
 se perd, les refus ne le sont pas : `sync_clients` garde ceux du dernier envoi et les redonne.
@@ -294,7 +298,7 @@ l'autre.
 
 Un article coché est barré tout de suite, mais ne change de place qu'après 1 seconde sans autre cochage, et
 jamais pendant un appui. Des gardes empêchent en plus qu'un appui agisse sur autre chose que ce qui était
-visé. Aucune ne retient le clavier.
+visé. Aucune ne bloque une action faite au clavier (Entrée, Espace).
 
 | Garde | Ce qu'elle refuse | Où elle est posée |
 | --- | --- | --- |
@@ -316,8 +320,8 @@ l'utilisateur appuie sur « Recharger », ou à la réouverture après avoir fer
 Les données sont dans IndexedDB, à travers Dexie, avec une base par compte : les listes (`lists`), les
 articles (`items`, ajoutés par la version 2 du schéma), la file à envoyer (`outbox`), les refus à montrer
 (`refused`) et l'état de la synchro (`device`). Chaque liste garde la version reçue du serveur, 0 tant qu'il
-ne l'a pas rendue ou s'il doit la rendre entière. L'app demande au navigateur de garder ces données, mais il peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la
-fermeture du navigateur.
+ne l'a pas rendue ou s'il doit la rendre entière. L'app demande au navigateur de garder ces données, mais il
+peut refuser. `persistence.spec.ts` vérifie qu'elles survivent à la fermeture du navigateur.
 
 Si la base ne répond pas en 5 secondes, ou si sa lecture échoue, les listes, la liste ouverte et ses
 articles le disent et proposent de recharger.
@@ -354,11 +358,11 @@ L'hébergeur n'est pas choisi. Il faudra :
 
 Limites connues, à traiter ou à accepter :
 
-- restaurer une ancienne sauvegarde ferait disparaître des appareils, sans message, les listes et les
-  articles créés depuis, et reviendrait aux anciens noms, quantités et cochages ;
-- après une restauration, il faudra aussi forcer chaque appareil à recevoir ses listes entières, et rien ne le
-  fait aujourd'hui : quand la version d'une liste rattrape celle que l'appareil connaît, il ne reçoit pas tout
-  ce qui a changé et peut garder des articles que le serveur n'a pas ;
+- restaurer une ancienne sauvegarde ferait disparaître des appareils, sans message, les listes créées depuis.
+  Pour les autres listes, un appareil qui synchronise avant que la version du serveur ait rattrapé la sienne
+  les reçoit entières : il perd les articles créés depuis et revient aux anciens noms, quantités et cochages.
+  Sinon, il lui manque des changements et il peut garder des articles que le serveur n'a pas. Rien ne force
+  aujourd'hui cette réception entière ;
 - `sync_clients` grossit d'une petite ligne par ouverture de l'app qui envoie des modifications, effacée
   seulement avec le compte ;
 - un flux d'annonces déjà ouvert survit jusqu'à 15 minutes à la fin de sa session (identifiants et versions
