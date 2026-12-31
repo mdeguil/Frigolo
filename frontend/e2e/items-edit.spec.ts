@@ -2,7 +2,6 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './support/fixtures';
 import {
   addItem,
-  addItemElsewhere,
   deleteItemElsewhere,
   editButton,
   editForm,
@@ -283,7 +282,7 @@ for (const { device, viewport } of [...sizes, smallPhone]) {
       await putInCart(page, ['Œufs', 'Thé']);
       const all = await savedItems(page);
       /** Tous les 3 px autour du bouton. Chaque appui est loin du précédent, pour ne pas passer pour un double. */
-      const tapBeside = async (button: Locator, isBelowFree: boolean) => {
+      const tapBeside = async (button: Locator) => {
         const box = await button.boundingBox();
         if (!box) throw new Error('Bouton invisible.');
         const { x, y, width, height } = box;
@@ -291,7 +290,7 @@ for (const { device, viewport } of [...sizes, smallPhone]) {
           for (const point of [
             { x: x - gap, y: y + height / 2 },
             { x: x + width + gap, y: y + height / 2 },
-            { x: x + width / 2, y: isBelowFree ? y + height + gap : y - gap },
+            { x: x + width / 2, y: y + height + gap },
           ]) {
             // La largeur d'un vrai doigt : Chromium cherche alors un bouton à 15 px à la ronde.
             const release = await press(page, browserName, point.x, point.y, 22);
@@ -301,15 +300,14 @@ for (const { device, viewport } of [...sizes, smallPhone]) {
       };
 
       await openForm(page, 'Pain');
-      // Sur un téléphone, « Annuler » est juste dessous.
-      await tapBeside(deleteButton(page), false);
+      // Dessous, le bord du formulaire ou de la question, puis un article tout près.
+      await tapBeside(deleteButton(page));
       await expect(editForm(page, 'Pain')).toBeVisible();
       await cancelButton(page).click();
       await letSettle(page);
       await emptyButton(page).click();
       await letSettle(page);
-      // Le bas de la question est tout près du premier article du panier.
-      await tapBeside(emptyButton(page), true);
+      await tapBeside(emptyButton(page));
       await expect(question(page)).toBeVisible();
 
       // Rien n'arrive : il faut laisser le temps à une suppression de trop.
@@ -361,30 +359,28 @@ test('un appui commencé sur « Annuler » ne supprime pas l’article, même si
   browserName,
   signIn,
 }) => {
-  await page.setViewportSize(smallPhone.viewport);
+  // Étroit, « Supprimer » est sous « Annuler » : une ligne de moins au-dessus l'amène à sa place. Haut, l'écran
+  // ne défile pas.
+  await page.setViewportSize({ width: 320, height: 844 });
   await signIn(context);
   await openNewList(page, ['Lait', 'Pain', 'Sel']);
-  await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
-  // Sur un téléphone étroit, « Annuler » est sous « Supprimer » : une ligne de plus au-dessus les décale.
-  await tapItem(page, 'Pain');
-  await expect(inCart(page)).toHaveCount(1);
-  await letSettle(page);
   await openForm(page, 'Pain');
   await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
   const cancel = await cancelButton(page).boundingBox();
   if (!cancel) throw new Error('« Annuler » invisible.');
-  const point = { x: cancel.x + 10, y: cancel.y + 6 };
+  const point = { x: cancel.x + 10, y: cancel.y + cancel.height / 2 };
 
   const release = await press(page, browserName, point.x, point.y);
-  await addItemElsewhere(page, 'Œufs', 'Lait');
-  await expect.poll(() => buttonAt(page, point)).toBe('Supprimer');
+  await deleteItemElsewhere(page, 'Lait');
+  // Lu souvent : le second appui doit suivre l'arrivée du bouton de moins de 500 ms.
+  await expect.poll(() => buttonAt(page, point), { intervals: [50] }).toBe('Supprimer');
   await release();
   // Un second appui, entier et ailleurs dans le bouton : il vient d'arriver, personne ne le visait.
   await page.mouse.click(point.x + 40, point.y);
 
   // Rien n'arrive : il faut laisser le temps à une suppression de trop.
   await page.waitForTimeout(300);
-  expect(await savedItems(page)).toEqual(['Lait', 'Pain', 'Sel', 'Œufs']);
+  expect(await savedItems(page)).toEqual(['Pain', 'Sel']);
   await expect(editForm(page, 'Pain')).toBeVisible();
 });
 
@@ -510,7 +506,7 @@ test('Maj+Tab vers un champ coupé par le haut de l’écran montre aussi son é
   await openNewList(page, names(24));
   const form = await openForm(page, 'Article 12 fin');
   const quantity = form.getByRole('textbox', { name: 'Quantité' });
-  await deleteButton(page).focus();
+  await saveButton(page).focus();
   await quantity.evaluate((field) => window.scrollBy(0, field.getBoundingClientRect().top + 10));
   await expect(quantity).not.toBeInViewport({ ratio: 1 });
 
@@ -539,14 +535,22 @@ test('au clavier : ✎, modifier, renoncer, supprimer et vider', async ({
   await page.keyboard.type('Crème');
   await page.keyboard.press('Escape');
   await expect(editButton(page, 'Lait')).toBeFocused();
+  // Les touches qui ajoutent un article : elles ne doivent surtout pas le supprimer ici.
   await page.keyboard.press('Space');
   await page.keyboard.type('Crème');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('20 cl');
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(editButton(page, 'Crème')).toBeFocused();
+  await expect(itemRow(page, 'Crème')).toContainText('20 cl');
+  expect(await savedItems(page)).toEqual(['Crème', 'Pain', 'Œufs']);
 
-  // « Supprimer » vient après les deux champs. Le clavier ne vise pas un endroit : aucune attente.
+  // « Supprimer » vient en dernier. Le clavier ne vise pas un endroit : aucune attente.
   await page.keyboard.press('Enter');
-  for (const _ of ['Quantité', 'Supprimer']) await page.keyboard.press('Tab');
+  for (const _ of ['Quantité', 'Enregistrer', 'Annuler', 'Supprimer']) {
+    await page.keyboard.press('Tab');
+  }
   await expect(deleteButton(page)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(itemBox(page, 'Pain')).toBeFocused();

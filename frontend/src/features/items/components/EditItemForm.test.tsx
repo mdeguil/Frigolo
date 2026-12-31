@@ -81,6 +81,30 @@ test.each([
   },
 );
 
+test('les touches qui ajoutent un article enregistrent aussi une modification', async () => {
+  const { readSent, readKept } = await renderItems([milk, bread]);
+  await press(edit('Lait'));
+
+  await userEvent.keyboard('Lait bio{Tab}3{Tab}{Enter}');
+  await settle();
+
+  expect(await readKept()).toEqual(['Lait bio', 'Pain']);
+  expect(await readSent()).toEqual([['Lait', { name: 'Lait bio', quantity: '3' }]]);
+});
+
+test('« Supprimer » vient en dernier, au clavier comme pour un lecteur d’écran', async () => {
+  await renderItems([milk]);
+  await press(edit('Lait'));
+
+  const buttons = within(form('Lait')).getAllByRole('button');
+
+  expect(buttons.map(({ textContent }) => textContent)).toEqual([
+    'Enregistrer',
+    'Annuler',
+    'Supprimer',
+  ]);
+});
+
 test('un champ non touché n’écrase pas un changement venu d’ailleurs', async () => {
   const { changeElsewhere, readSent } = await renderItems([milk]);
   await press(edit('Lait'));

@@ -1,9 +1,11 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useSteady } from './useSteady';
 
 let place = { x: 0, y: 0 };
+/** La partie de la page que l'écran montre. Absente de jsdom. */
+let shown = { offsetLeft: 0, offsetTop: 0, scale: 1 };
 let isSteady = () => false;
 
 function Screen() {
@@ -19,6 +21,8 @@ function Screen() {
 beforeEach(() => {
   vi.useFakeTimers();
   place = { x: 20, y: 100 };
+  shown = { offsetLeft: 0, offsetTop: 0, scale: 1 };
+  vi.stubGlobal('visualViewport', shown);
   render(<Screen />);
   vi.spyOn(screen.getByRole('button'), 'getBoundingClientRect').mockImplementation(
     () => new DOMRect(place.x, place.y, 100, 48),
@@ -28,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const wait = (delay: number) => act(() => vi.advanceTimersByTimeAsync(delay));
@@ -66,4 +71,38 @@ test('parti puis revenu entre deux questions, il a bougé', async () => {
   await wait(50);
 
   expect(isSteady()).toBe(false);
+});
+
+// Le clavier du téléphone pousse l'écran, ou la personne agrandit la page : l'élément n'a pas bougé dans celle-ci.
+test.each([
+  ['poussé vers le haut', { offsetTop: 100 }],
+  ['poussé sur le côté', { offsetLeft: 100 }],
+  ['agrandi', { scale: 1.5 }],
+])('l’écran %s, l’élément n’est plus posé pendant 500 ms', async (_, change) => {
+  await wait(5_000);
+  expect(isSteady()).toBe(true);
+
+  Object.assign(shown, change);
+  expect(isSteady()).toBe(false);
+  await wait(450);
+  expect(isSteady()).toBe(false);
+  await wait(100);
+  expect(isSteady()).toBe(true);
+});
+
+test('la page descend autant que l’écran : l’élément n’a pas bougé sous le doigt', async () => {
+  await wait(5_000);
+
+  place = { x: 20, y: 160 };
+  shown.offsetTop = 60;
+
+  expect(isSteady()).toBe(true);
+});
+
+test('un élément parti n’est plus surveillé', async () => {
+  await wait(1_000);
+
+  cleanup();
+
+  expect(vi.getTimerCount()).toBe(0);
 });

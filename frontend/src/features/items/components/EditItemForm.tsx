@@ -142,30 +142,29 @@ export function EditItemForm({ item, request, onClose, onDraftChange, report }: 
           />
         </div>
       </div>
-      {/* « Supprimer » est à l'opposé de ✎ : après une hésitation, le doigt posé au même endroit ne
-          supprime rien. */}
-      <div className="flex flex-wrap gap-2">
-        <DangerButton aria-disabled={isBusy} onPress={handleDelete}>
+      {/* « Supprimer » en dernier : Tab puis Entrée après la quantité enregistre, comme dans la barre d'ajout.
+          À l'écran, tout est inversé : il est à gauche, à l'opposé de ✎, et seul sur la dernière ligne quand
+          la place manque. Après une hésitation, le doigt posé au même endroit ne supprime rien. */}
+      <div className="flex flex-row-reverse flex-wrap gap-2">
+        <Button
+          type="submit"
+          aria-disabled={isBusy}
+          disabled={!parsedName.success || !parsedQuantity.success}
+        >
+          Enregistrer
+        </Button>
+        <Button
+          variant="secondary"
+          aria-disabled={isBusy}
+          onClick={() => {
+            if (!isBusy) onClose();
+          }}
+        >
+          Annuler
+        </Button>
+        <DangerButton className="mr-auto" aria-disabled={isBusy} onPress={handleDelete}>
           Supprimer
         </DangerButton>
-        <div className="ml-auto flex gap-2">
-          <Button
-            variant="secondary"
-            aria-disabled={isBusy}
-            onClick={() => {
-              if (!isBusy) onClose();
-            }}
-          >
-            Annuler
-          </Button>
-          <Button
-            type="submit"
-            aria-disabled={isBusy}
-            disabled={!parsedName.success || !parsedQuantity.success}
-          >
-            Enregistrer
-          </Button>
-        </div>
       </div>
     </form>
   );
