@@ -88,9 +88,10 @@ Cocher, modifier ou supprimer un article d'une liste supprimée reste accepté s
 - Un article ne change jamais de liste : `listId` se donne à la création seulement.
 - Un changement d'article augmente la version de sa liste. Les annonces et la réception par liste ne changent donc
   pas.
-- **Réception :** chaque liste arrive avec ses articles changés. Si l'appareil ne la connaît pas, ou connaît une
-  version plus haute que celle du serveur (sauvegarde restaurée), elle arrive entière (`complete`) et remplace celle
-  de l'appareil. Les modifications en attente sont remises par-dessus.
+- **Réception :** une liste changée arrive avec ses articles changés. Elle arrive entière (`complete`) si l'appareil ne
+  la connaît pas, en a la version 0 (jamais rendue par le serveur, ou à redemander entière) ou une version plus haute
+  que celle du serveur (sauvegarde restaurée) : elle remplace alors celle de l'appareil. Les modifications en attente
+  sont remises par-dessus.
 - **Un article supprimé** quitte la base de l'appareil dès que le serveur le confirme, avec ce qui l'attendait encore.
 - **Nouveau motif de refus,** `list-deleted`, pour un article créé dans une liste supprimée. L'app affiche un seul
   message par liste, avec le nom des articles perdus.

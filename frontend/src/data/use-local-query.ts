@@ -16,7 +16,9 @@ interface LocalQuery<T> {
 /**
  * Relue à chaque changement de la base, dans cet onglet ou un autre, et après un échec jusqu'à la
  * réussite : une lecture qui échoue avant de toucher une table ne serait plus jamais relancée.
- * `query` ne change pas d'un rendu à l'autre. `undefined` tant que rien n'a répondu.
+ * Ce que reçoit `query`, comme `listId`, ne change pas tant que l'écran est monté : une autre valeur ne
+ * relancerait pas la lecture. Pour en changer, remonter l'écran avec `key`.
+ * `undefined` tant que rien n'a répondu.
  */
 export function useLocalQuery<T>(query: () => Promise<T>): LocalQuery<T> | undefined {
   const lastData = useRef<T>(undefined);

@@ -30,7 +30,9 @@ paths:
   pour plusieurs lignes en tout ou rien : les lignes et la file changent dans la même transaction, avec les
   seuls champs changés. Ce qui ne part jamais au serveur, comme effacer un refus, s'écrit directement. Seule
   la synchro retire une ligne.
-- Un écran lit par `useLocalQuery`, avec une fonction de `queries.ts` qui ne change pas d'un rendu à l'autre.
+- Un écran lit par `useLocalQuery` ou `useScreenQuery`, avec une fonction de `queries.ts`. Ce qu'elle reçoit
+  (`listId`) ne change pas tant que l'écran est monté : une autre valeur ne relancerait pas la lecture. Pour
+  en changer, remonter l'écran avec `key`, comme `ListPage.tsx`.
 - Une version du schéma Dexie déjà fusionnée dans `main` (`db.version(1)`) ne se modifie jamais : on ajoute
   la suivante.
 

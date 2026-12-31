@@ -359,10 +359,10 @@ L'hébergeur n'est pas choisi. Il faudra :
 Limites connues, à traiter ou à accepter :
 
 - restaurer une ancienne sauvegarde ferait disparaître des appareils, sans message, les listes créées depuis.
-  Pour les autres listes, un appareil qui synchronise avant que la version du serveur ait rattrapé la sienne
-  les reçoit entières : il perd les articles créés depuis et revient aux anciens noms, quantités et cochages.
-  Sinon, il lui manque des changements et il peut garder des articles que le serveur n'a pas. Rien ne force
-  aujourd'hui cette réception entière ;
+  Pour les autres listes, seul un appareil plus à jour que la sauvegarde est touché. S'il synchronise avant
+  que la version du serveur ait rattrapé la sienne, il les reçoit entières : il perd les articles créés depuis
+  et revient aux anciens noms, quantités et cochages. Sinon, il lui manque des changements et il peut garder
+  des articles que le serveur n'a pas. Rien ne force aujourd'hui cette réception entière ;
 - `sync_clients` grossit d'une petite ligne par ouverture de l'app qui envoie des modifications, effacée
   seulement avec le compte ;
 - un flux d'annonces déjà ouvert survit jusqu'à 15 minutes à la fin de sa session (identifiants et versions
