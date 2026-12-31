@@ -1,4 +1,5 @@
 import type { PushRequest } from '@frigolo/shared';
+import { openDevice, waitForFullPull } from './support/devices';
 import { expect, test } from './support/fixtures';
 import { createList, deleteList, listRow, renameList } from './support/lists';
 import { readTable } from './support/local-database';
@@ -15,12 +16,7 @@ test('une liste créée hors ligne part au retour du réseau, et un autre appare
   await expect(page.getByText("Tu n'as pas encore de liste.")).toBeVisible();
 
   // Un second navigateur, avec une autre session du même compte. Il n'attend que les annonces du serveur.
-  const otherContext = await browser.newContext({ baseURL: baseURL ?? '' });
-  await signIn(otherContext, user);
-  const other = await otherContext.newPage();
-  const listening = other.waitForResponse('**/api/sync/events');
-  await other.goto('/');
-  await listening;
+  const other = await openDevice({ browser, baseURL, signIn }, user);
 
   await context.setOffline(true);
   await createList(page, 'Courses');
@@ -41,7 +37,7 @@ test('une liste créée hors ligne part au retour du réseau, et un autre appare
   await expect.poll(() => readTable(page, 'lists')).toEqual(received);
   await expect.poll(() => readTable(other, 'lists')).toEqual(await readTable(page, 'lists'));
   expect(await readTable(page, 'outbox')).toEqual([]);
-  await otherContext.close();
+  await other.context().close();
 });
 
 test('une liste créée dans un onglet apparaît dans l’autre et part, même si le premier se ferme', async ({
@@ -76,32 +72,16 @@ test('un autre appareil suit les changements, l’en-tête les dit, un autre com
   signIn,
 }) => {
   const user = await signIn(context);
-  const otherContext = await browser.newContext({ baseURL: baseURL ?? '' });
-  const strangerContext = await browser.newContext({ baseURL: baseURL ?? '' });
-  await signIn(otherContext, user);
-  await signIn(strangerContext);
-  const other = await otherContext.newPage();
-  const stranger = await strangerContext.newPage();
+  const other = await openDevice({ browser, baseURL, signIn }, user);
+  const stranger = await openDevice({ browser, baseURL, signIn });
   const status = page.getByRole('banner').getByRole('status');
-  const listening = other.waitForResponse('**/api/sync/events');
-  await other.goto('/');
-  await listening;
-  await stranger.goto('/');
   await page.goto('/');
   await expect(status).toHaveText('À jour');
 
   await createList(page, 'Courses');
   await expect(listRow(other, 'Courses')).toBeVisible({ timeout: 5_000 });
   await stranger.reload();
-  // `pulledAt` s'écrit avec les listes reçues. Celui que la nouvelle page écrit contient donc tout ce
-  // que le serveur lui donne.
-  const reloadedAt = await stranger.evaluate(() => new Date(performance.timeOrigin).toISOString());
-  await expect
-    .poll(async () => {
-      const [device] = (await readTable(stranger, 'device')) as { pulledAt: string | null }[];
-      return (device?.pulledAt ?? '') > reloadedAt;
-    })
-    .toBe(true);
+  await waitForFullPull(stranger);
   expect(await readTable(stranger, 'lists')).toEqual([]);
 
   await context.setOffline(true);
@@ -115,8 +95,8 @@ test('un autre appareil suit les changements, l’en-tête les dit, un autre com
 
   await deleteList(page, 'Marché');
   await expect(other.getByRole('listitem')).toHaveCount(0);
-  await otherContext.close();
-  await strangerContext.close();
+  await other.context().close();
+  await stranger.context().close();
 });
 
 test('une app trop ancienne garde sa file, et l’envoie une fois rechargée à jour', async ({
@@ -147,12 +127,9 @@ test('une app trop ancienne garde sa file, et l’envoie une fois rechargée à 
 
   await expect.poll(() => readTable(page, 'outbox')).toEqual([]);
   await expect(status).toHaveText('À jour');
-  const otherContext = await browser.newContext({ baseURL: baseURL ?? '' });
-  await signIn(otherContext, user);
-  const other = await otherContext.newPage();
-  await other.goto('/');
+  const other = await openDevice({ browser, baseURL, signIn }, user);
   await expect(listRow(other, 'Courses')).toBeVisible();
-  await otherContext.close();
+  await other.context().close();
 });
 
 test('une modification refusée s’affiche sur les deux pages, jusqu’à « J’ai compris »', async ({

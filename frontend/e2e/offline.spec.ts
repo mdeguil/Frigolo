@@ -1,5 +1,6 @@
+import { openDevice } from './support/devices';
 import { expect, test } from './support/fixtures';
-import { addItem, inCart, itemRow, tapItem, toTake } from './support/items';
+import { addItem, inCart, itemBox, itemRow, openNewList, tapItem, toTake } from './support/items';
 import {
   createList,
   deleteList,
@@ -9,6 +10,7 @@ import {
   renameList,
   showLists,
 } from './support/lists';
+import { readTable } from './support/local-database';
 
 test('les listes s’écrivent et se relisent hors ligne, puis partent', async ({
   page,
@@ -86,3 +88,34 @@ for (const { device, viewport } of [
     await expect(inCart(page)).toHaveAccessibleName(/Lait/);
   });
 }
+
+test('hors ligne, une page neuve s’ouvre à l’adresse d’une liste reçue d’ailleurs, et la coche reste', async ({
+  page,
+  context,
+  browser,
+  baseURL,
+  signIn,
+}) => {
+  const user = await signIn(context);
+  await page.goto('/');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  // La liste vient d'un autre appareil : celui-ci ne l'a jamais ouverte.
+  const other = await openDevice({ browser, baseURL, signIn }, user);
+  await openNewList(other, ['Lait', 'Pain']);
+  await expect.poll(() => readTable(page, 'items')).toHaveLength(2);
+  const address = new URL(other.url()).pathname;
+  await other.context().close();
+  await page.close();
+  await context.setOffline(true);
+
+  const opened = await context.newPage();
+  await opened.goto(address);
+  await expect(listTitle(opened, 'Courses')).toBeVisible();
+  await tapItem(opened, 'Lait');
+  await expect(inCart(opened)).toHaveCount(1);
+  await opened.reload();
+
+  await expect(itemBox(opened, 'Lait')).toBeChecked();
+  await expect(itemBox(opened, 'Pain')).not.toBeChecked();
+  await expect(inCart(opened)).toHaveAccessibleName(/Lait/);
+});

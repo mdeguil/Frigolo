@@ -27,7 +27,7 @@ export async function accountExists(email: string): Promise<boolean> {
 }
 
 /** Avec `user`, ouvre une autre session de ce compte, comme sur un second appareil. */
-type SignIn = (context: BrowserContext, user?: SignedInUser) => Promise<SignedInUser>;
+export type SignIn = (context: BrowserContext, user?: SignedInUser) => Promise<SignedInUser>;
 
 export const test = base.extend<{ signIn: SignIn }>({
   // Playwright exige ce motif, et Biome le refuse vide : `browserName` n'est pas utilisé.
