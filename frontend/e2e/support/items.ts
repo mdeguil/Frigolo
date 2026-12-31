@@ -2,7 +2,7 @@
 import { type PushEntry, SYNC_PROTOCOL } from '@frigolo/shared';
 import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures';
-import { createList, openList } from './lists';
+import { createList, letSettle, openList } from './lists';
 import { accountDatabases, readTable } from './local-database';
 
 export const sizes = [
@@ -11,14 +11,6 @@ export const sizes = [
 ];
 
 export const smallPhone = { device: 'petit téléphone', viewport: { width: 320, height: 568 } };
-
-/**
- * Le temps qu'un nouvel appui compte : trop tôt, il serait ignoré, comme un double appui ou un appui sur un
- * écran qui vient de bouger.
- */
-export function letSettle(page: Page) {
-  return page.waitForTimeout(600);
-}
 
 /** Ouvre une liste neuve, avec ces articles. */
 export async function openNewList(page: Page, items: string[], list = 'Courses') {

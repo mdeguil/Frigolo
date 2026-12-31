@@ -4,6 +4,7 @@ import {
   chooseOption,
   createList,
   deleteList,
+  letSettle,
   listRow,
   listTitle,
   openList,
@@ -199,6 +200,35 @@ for (const { device, viewport } of sizes) {
       }
     });
 
+    test('un appui sur « Supprimer » à peine arrivé sous le doigt ne supprime rien', async ({
+      page,
+      context,
+      signIn,
+    }) => {
+      await signIn(context);
+      await page.goto('/');
+      await createList(page, 'Courses');
+      await openList(page, 'Courses');
+      await chooseOption(page, 'Supprimer la liste');
+      const confirm = page.getByRole('button', { name: 'Supprimer', exact: true });
+      const { x, y, width, height } = await boundingBox(confirm);
+      await page.getByRole('button', { name: 'Annuler' }).click();
+      await letSettle(page);
+      const tap = () => page.mouse.click(x + width / 2, y + height / 2);
+
+      // La question revient à la même place, et le doigt visait ce qui y était.
+      await chooseOption(page, 'Supprimer la liste');
+      await tap();
+      // Rien n'arrive : il faut laisser le temps à une suppression de trop.
+      await letSettle(page);
+      await expect(confirm).toBeVisible();
+      expect(await readTable(page, 'lists')).toMatchObject([{ deletedAt: null }]);
+
+      await tap();
+      await expect(page).toHaveURL('/');
+      await expect(listRow(page, 'Courses')).toHaveCount(0);
+    });
+
     test('un double appui qui supprime n’ouvre pas la liste apparue dessous', async ({
       page,
       context,
@@ -215,6 +245,7 @@ for (const { device, viewport } of sizes) {
       );
       const x = confirm.x + confirm.width / 2;
       const y = confirm.y + confirm.height / 2;
+      await letSettle(page);
 
       await page.mouse.click(x, y);
       // La seconde moitié du double appui arrive sur l'écran suivant.

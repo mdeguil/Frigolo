@@ -12,7 +12,6 @@ import {
   isUncovered,
   itemBox,
   itemRow,
-  letSettle,
   middleOf,
   nameField,
   openNewList,
@@ -25,7 +24,7 @@ import {
   tapItem,
   toTake,
 } from './support/items';
-import { createList, listRow, listTitle, openList, showLists } from './support/lists';
+import { createList, letSettle, listRow, listTitle, openList, showLists } from './support/lists';
 import { readTable } from './support/local-database';
 
 const addButton = (page: Page) => page.getByRole('button', { name: 'Ajouter', exact: true });

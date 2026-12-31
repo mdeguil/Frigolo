@@ -2,6 +2,14 @@
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures';
 
+/**
+ * Le temps qu'un nouvel appui compte : trop tôt, il serait ignoré, comme un double appui ou un appui sur un
+ * écran qui vient de bouger.
+ */
+export function letSettle(page: Page) {
+  return page.waitForTimeout(600);
+}
+
 export function listRow(page: Page, name: string) {
   return page.getByRole('listitem').filter({ hasText: name });
 }
@@ -55,6 +63,7 @@ export async function deleteList(page: Page, name: string) {
   await expect(
     page.getByText(`Supprimer « ${name} » ? C'est définitif.`, { exact: true }),
   ).toBeVisible();
+  await letSettle(page);
   await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
   await expect(page).toHaveURL('/');
   await expect(listRow(page, name)).toHaveCount(0);

@@ -2,17 +2,8 @@
 import type { Page } from '@playwright/test';
 import { openDevice, waitForFullPull } from './support/devices';
 import { expect, test } from './support/fixtures';
-import {
-  addItem,
-  inCart,
-  itemBox,
-  itemRow,
-  letSettle,
-  openForm,
-  openNewList,
-  tapItem,
-} from './support/items';
-import { deleteList, listRow, openList } from './support/lists';
+import { addItem, inCart, itemBox, itemRow, openForm, openNewList, tapItem } from './support/items';
+import { deleteList, letSettle, listRow, openList } from './support/lists';
 import { accountDatabases, readTable } from './support/local-database';
 
 /** Le temps laissé à un changement pour arriver sur l'autre appareil. */

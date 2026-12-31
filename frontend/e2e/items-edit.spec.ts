@@ -10,7 +10,6 @@ import {
   isUncovered,
   itemBox,
   itemRow,
-  letSettle,
   openForm,
   openNewList,
   overflows,
@@ -21,7 +20,7 @@ import {
   tapItem,
   toTake,
 } from './support/items';
-import { listTitle } from './support/lists';
+import { letSettle, listTitle } from './support/lists';
 import { readTable } from './support/local-database';
 
 const emptyButton = (page: Page) => page.getByRole('button', { name: 'Vider', exact: true });

@@ -1,20 +1,12 @@
 import type { Page } from '@playwright/test';
 import { openDevice } from './support/devices';
 import { expect, test } from './support/fixtures';
-import {
-  addItem,
-  inCart,
-  itemBox,
-  itemRow,
-  letSettle,
-  openNewList,
-  tapItem,
-  toTake,
-} from './support/items';
+import { addItem, inCart, itemBox, itemRow, openNewList, tapItem, toTake } from './support/items';
 import {
   chooseOption,
   createList,
   deleteList,
+  letSettle,
   listRow,
   listTitle,
   openList,

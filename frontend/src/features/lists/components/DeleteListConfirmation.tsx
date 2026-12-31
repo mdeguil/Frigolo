@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/ui/Button';
+import { DangerButton } from '@/ui/DangerButton';
 import { deleteList } from '../mutations';
 import type { ListItem } from '../queries';
 
@@ -47,14 +48,9 @@ export function DeleteListConfirmation({
       {/* Un double appui sur « Supprimer » ne doit rien effacer : « Annuler » prend sa place, à
           droite, et la suppression part à gauche. */}
       <div className="flex justify-between gap-2">
-        <Button
-          variant="danger"
-          aria-describedby={questionId}
-          disabled={isDeleting}
-          onClick={handleDelete}
-        >
+        <DangerButton aria-describedby={questionId} disabled={isDeleting} onPress={handleDelete}>
           Supprimer
-        </Button>
+        </DangerButton>
         <Button
           ref={cancelButton}
           variant="secondary"

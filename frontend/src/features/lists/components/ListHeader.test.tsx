@@ -48,6 +48,12 @@ async function choose(action: string) {
   await click(action);
 }
 
+/** Rend la main quand un appui sur « Supprimer » compte. */
+async function askToDelete() {
+  await choose('Supprimer la liste');
+  await act(() => new Promise((resolve) => setTimeout(resolve, 550)));
+}
+
 function editedName() {
   return screen.getByRole<HTMLInputElement>('textbox', { name: 'Nom de la liste' });
 }
@@ -206,7 +212,7 @@ test('une synchro pendant la saisie ne l’écrase pas', async () => {
 test('ne supprime qu’après confirmation, puis le signale', async () => {
   show();
 
-  await choose('Supprimer la liste');
+  await askToDelete();
 
   expect(screen.getByText("Supprimer « Courses » ? C'est définitif.")).toBeTruthy();
   expect(document.activeElement).toBe(button('Annuler'));
@@ -217,6 +223,21 @@ test('ne supprime qu’après confirmation, puis le signale', async () => {
   expect(deleteList).toHaveBeenCalledExactlyOnceWith('1');
   expect(onDeleting.mock.calls).toEqual([[true]]);
   expect(onDeleted).toHaveBeenCalledOnce();
+});
+
+test('« Supprimer » ignore un appui juste après son arrivée, pas le clavier', async () => {
+  show();
+  await choose('Supprimer la liste');
+
+  await click('Supprimer');
+  expect(deleteList).not.toHaveBeenCalled();
+  expect(onDeleting).not.toHaveBeenCalled();
+  // L'appui refusé laisse le focus sur le choix sans risque.
+  expect(document.activeElement).toBe(button('Annuler'));
+
+  await userEvent.tab({ shift: true });
+  await userEvent.keyboard('{Enter}');
+  expect(deleteList).toHaveBeenCalledExactlyOnceWith('1');
 });
 
 test('« Annuler » ne supprime rien et rend le focus à ⋯', async () => {
@@ -233,7 +254,7 @@ test('« Annuler » ne supprime rien et rend le focus à ⋯', async () => {
 test('une suppression qui échoue le dit', async () => {
   vi.mocked(deleteList).mockRejectedValue(new Error('disque plein'));
   show();
-  await choose('Supprimer la liste');
+  await askToDelete();
 
   await click('Supprimer');
 
@@ -290,7 +311,7 @@ test('pendant la suppression : un seul envoi et « Annuler » sans effet', async
     }),
   );
   show();
-  await choose('Supprimer la liste');
+  await askToDelete();
 
   await userEvent.dblClick(button('Supprimer'));
   await click('Annuler');
