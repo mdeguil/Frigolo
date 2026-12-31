@@ -36,6 +36,8 @@ export function EditItemForm({ item, request, onClose, onDraftChange, report }: 
   const isDeleting = status === 'deleting';
   // Les boutons restent actifs pour le navigateur : désactivé, celui qui a le focus le perdrait.
   const isBusy = status !== 'idle';
+  // De même, un nom vide n'enlève pas « Enregistrer » du clavier : Tab puis Entrée tomberaient sur « Annuler ».
+  const canSave = !isBusy && parsedName.success && parsedQuantity.success;
 
   const shownRequest = useRef<EditRequest>(undefined);
   useEffect(() => {
@@ -64,7 +66,7 @@ export function EditItemForm({ item, request, onClose, onDraftChange, report }: 
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (isBusy || !parsedName.success || !parsedQuantity.success) return;
+    if (!canSave) return;
     const isChanged = (field: 'name' | 'quantity', value: string) =>
       value !== initial[field] && value !== item[field];
     const fields = {
@@ -146,11 +148,7 @@ export function EditItemForm({ item, request, onClose, onDraftChange, report }: 
           À l'écran, tout est inversé : il est à gauche, à l'opposé de ✎, et seul sur la dernière ligne quand
           la place manque. Après une hésitation, le doigt posé au même endroit ne supprime rien. */}
       <div className="flex flex-row-reverse flex-wrap gap-2">
-        <Button
-          type="submit"
-          aria-disabled={isBusy}
-          disabled={!parsedName.success || !parsedQuantity.success}
-        >
+        <Button type="submit" aria-disabled={!canSave}>
           Enregistrer
         </Button>
         <Button

@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 import { fireEvent, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { eraseLocalDatabase, NO_LIMIT } from '@/data/local-database';
 import { account, failNextWrite, holdWrites, renderItems, settle } from '../render-items';
@@ -210,6 +211,19 @@ test('« Vider » ignore un appui juste après l’arrivée de la question', asy
   tap();
   await settle();
   expect(await readKept()).toEqual(['Lait']);
+});
+
+test('un appui refusé sur « Vider » laisse le focus sur « Annuler »', async () => {
+  const { readKept } = await renderItems([milk, eggs]);
+  await press(button('Vider'));
+
+  await userEvent.click(button('Vider'));
+  expect(document.activeElement).toBe(button('Annuler'));
+  await userEvent.keyboard('{Enter}');
+  await settle();
+
+  expect(question()).toBeUndefined();
+  expect(await readKept()).toEqual(['Lait', 'Œufs']);
 });
 
 test('un appui commencé dans le vide ne touche pas « Vider » arrivé dessous', async () => {

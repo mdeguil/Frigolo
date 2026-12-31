@@ -141,8 +141,20 @@ test.each(['', '   '])('le nom %j ne s’enregistre pas', async (name) => {
   await userEvent.clear(field('Lait', 'Article'));
   await userEvent.type(field('Lait', 'Article'), `${name}{Enter}`);
 
-  expect(button('Enregistrer').disabled).toBe(true);
+  expect(button('Enregistrer').getAttribute('aria-disabled')).toBe('true');
   expect(form('Lait')).toBeTruthy();
+  expect(await readSent()).toEqual([]);
+});
+
+test('nom vide : Tab s’arrête sur « Enregistrer », Entrée n’y fait rien, et la saisie reste', async () => {
+  const { readSent } = await renderItems([milk]);
+  await press(edit('Lait'));
+
+  await userEvent.keyboard('{Backspace}{Tab}3{Tab}{Enter}');
+  await settle();
+
+  expect(document.activeElement).toBe(button('Enregistrer'));
+  expect(field('Lait', 'Quantité').value).toBe('3');
   expect(await readSent()).toEqual([]);
 });
 
@@ -383,6 +395,26 @@ test('« Supprimer » ignore un appui juste après son arrivée, pas le clavier'
   await press(button('Supprimer'));
   expect(await readKept()).toEqual([]);
 });
+
+test.each([
+  ['arrivé trop tôt', 0, () => {}],
+  ['posé à côté', 550, () => vi.spyOn(document, 'elementFromPoint').mockReturnValue(document.body)],
+])(
+  'un appui %s sur « Supprimer » ne prend pas le focus : la saisie continue',
+  async (_, delay, prepare) => {
+    const { readKept } = await renderItems([milk, bread]);
+    await press(edit('Lait'));
+    await settle(delay);
+
+    prepare();
+    await userEvent.click(button('Supprimer'));
+    expect(document.activeElement).toBe(field('Lait', 'Article'));
+    await userEvent.keyboard('Crème{Enter}');
+    await settle();
+
+    expect(await readKept()).toEqual(['Crème', 'Pain']);
+  },
+);
 
 test('juste après l’ouverture ou la fermeture, un appui ne coche pas l’article arrivé dessous', async () => {
   const { readSent } = await renderItems([milk, bread]);

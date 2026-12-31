@@ -3,7 +3,10 @@ import { Button } from './Button';
 import { useSteady } from './useSteady';
 
 interface DangerButtonProps
-  extends Omit<ComponentProps<typeof Button>, 'ref' | 'variant' | 'onClick' | 'onPointerDown'> {
+  extends Omit<
+    ComponentProps<typeof Button>,
+    'ref' | 'variant' | 'onClick' | 'onPointerDown' | 'onMouseDown'
+  > {
   onPress: () => void;
 }
 
@@ -18,12 +21,17 @@ export function DangerButton({ onPress, ...props }: DangerButtonProps) {
     isBeside.current = !currentTarget.contains(document.elementFromPoint(clientX, clientY));
   }
 
+  // Un appui refusé ne prend pas le focus au champ en cours de saisie : Entrée supprimerait.
+  function handleMouseDown(event: MouseEvent) {
+    event.preventDefault();
+  }
+
   function handleClick({ detail }: MouseEvent) {
     const isAimed = !isBeside.current && isSteady();
     isBeside.current = false;
     // `detail` vaut 0 au clavier, qui ne vise pas un endroit.
     if (detail !== 0 && !isAimed) return;
-    // Safari ne le donne pas au bouton touché. Ce qui part avec le focus sait le rendre.
+    // Ce qui part avec le focus sait le rendre.
     button.current?.focus({ preventScroll: true });
     onPress();
   }
@@ -34,6 +42,7 @@ export function DangerButton({ onPress, ...props }: DangerButtonProps) {
       ref={button}
       variant="danger"
       onPointerDown={handlePointerDown}
+      onMouseDown={handleMouseDown}
       onClick={handleClick}
     />
   );

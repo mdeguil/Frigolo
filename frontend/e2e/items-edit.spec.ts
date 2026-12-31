@@ -384,6 +384,50 @@ test('un appui commencé sur « Annuler » ne supprime pas l’article, même si
   await expect(editForm(page, 'Pain')).toBeVisible();
 });
 
+test('un appui refusé sur un bouton qui supprime ne prend pas le focus : la saisie continue', async ({
+  page,
+  context,
+  signIn,
+}) => {
+  await signIn(context);
+  await openNewList(page, ['Lait', 'Pain', 'Œufs']);
+  await putInCart(page, ['Œufs']);
+  /** L'écran bouge sans arrêt : l'appui est refusé à coup sûr, même sur une machine lente. */
+  const shake = (isOn: boolean) =>
+    page.evaluate((isStarting) => {
+      const shaken = window as unknown as { shaking?: number };
+      window.clearInterval(shaken.shaking);
+      if (!isStarting) return;
+      shaken.shaking = window.setInterval(() => {
+        const { style } = document.body;
+        style.paddingTop = style.paddingTop === '1px' ? '0px' : '1px';
+      }, 50);
+    }, isOn);
+  const tapRefused = async (button: Locator) => {
+    await shake(true);
+    await page.waitForTimeout(100);
+    const { x, y } = await middle(button);
+    await page.mouse.click(x, y);
+    await shake(false);
+  };
+
+  await openForm(page, 'Pain');
+  await articleField(page).press('End');
+  await tapRefused(deleteButton(page));
+  await expect(articleField(page)).toBeFocused();
+  await page.keyboard.type('s');
+  await page.keyboard.press('Enter');
+  await expect(itemBox(page, 'Pains')).toBeVisible();
+
+  await emptyButton(page).click();
+  await letSettle(page);
+  await tapRefused(emptyButton(page));
+  await expect(cancelButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(question(page)).toHaveCount(0);
+  expect(await savedItems(page)).toEqual(['Lait', 'Pains', 'Œufs']);
+});
+
 test('un appui commencé dans le vide n’ouvre pas la question de « Vider » arrivé dessous', async ({
   page,
   context,
@@ -533,6 +577,17 @@ test('au clavier : ✎, modifier, renoncer, supprimer et vider', async ({
   await page.keyboard.press('Enter');
   await expect(articleField(page)).toBeFocused();
   await page.keyboard.type('Crème');
+  await page.keyboard.press('Escape');
+  await expect(editButton(page, 'Lait')).toBeFocused();
+  // Sans nom, « Enregistrer » ne fait rien, et la saisie reste.
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('3');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(saveButton(page)).toBeFocused();
+  await expect(page.getByRole('textbox', { name: 'Quantité' }).first()).toHaveValue('3');
   await page.keyboard.press('Escape');
   await expect(editButton(page, 'Lait')).toBeFocused();
   // Les touches qui ajoutent un article : elles ne doivent surtout pas le supprimer ici.
