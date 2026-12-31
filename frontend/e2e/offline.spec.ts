@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { openDevice } from './support/devices';
 import { expect, test } from './support/fixtures';
 import {
@@ -11,15 +12,24 @@ import {
   toTake,
 } from './support/items';
 import {
+  chooseOption,
   createList,
   deleteList,
   listRow,
   listTitle,
   openList,
+  optionsButton,
   renameList,
   showLists,
 } from './support/lists';
 import { readTable } from './support/local-database';
+
+/** Où commence chaque article dans l'écran, de haut en bas. */
+const rowTops = (page: Page) =>
+  page
+    .getByRole('main')
+    .getByRole('checkbox')
+    .evaluateAll((boxes) => boxes.map((box) => box.closest('li')?.getBoundingClientRect().top));
 
 test('les listes s’écrivent et se relisent hors ligne, puis partent', async ({
   page,
@@ -91,11 +101,35 @@ for (const { device, viewport } of [
     await expect(inCart(page)).toHaveAccessibleName(/Lait/);
     await expect(inCart(page)).toBeChecked();
     await expect(mark).toHaveCount(3);
+    const listMark = page.locator('main header').getByText('Pas encore envoyée', { exact: true });
+    await expect(listMark).toBeVisible();
+    const rows = await rowTops(page);
 
     await context.setOffline(false);
 
     await expect(mark).toHaveCount(0);
     await expect(inCart(page)).toHaveAccessibleName(/Lait/);
+    // Le repère de la liste part sans déplacer les articles.
+    await expect(listMark).toHaveCount(0);
+    expect(await rowTops(page)).toEqual(rows);
+
+    // Il arrive de même, sous un nom de plusieurs lignes, sans rien recouvrir.
+    await context.setOffline(true);
+    const longName = 'Courses du samedi pour le grand repas de famille chez Paul';
+    await chooseOption(page, 'Renommer');
+    await page.getByRole('textbox', { name: 'Nom de la liste' }).fill(longName);
+    await page.keyboard.press('Enter');
+    await expect(listTitle(page, longName)).toBeVisible();
+    await expect(optionsButton(page)).toBeFocused();
+    const rowsBefore = await rowTops(page);
+    await expect(listMark).toBeVisible();
+    expect(await rowTops(page)).toEqual(rowsBefore);
+    const title = await listTitle(page, longName).boundingBox();
+    const listMarkBox = await listMark.boundingBox();
+    if (!title || !listMarkBox) throw new Error('Titre ou repère invisible.');
+    expect(title.height).toBeGreaterThan(60);
+    expect(listMarkBox.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(listMarkBox.y + listMarkBox.height).toBeLessThanOrEqual(rowsBefore[0] ?? 0);
   });
 }
 

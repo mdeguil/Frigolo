@@ -30,9 +30,9 @@ export function ListHeader({ list, titleRef, onDeleted, onDeleting }: ListHeader
   }, [mode]);
 
   return (
-    <header className="flex flex-col gap-4">
+    <header className="flex flex-col gap-6">
       <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1 wrap-anywhere">
+        <div className="relative min-w-0 flex-1 wrap-anywhere">
           <h1
             ref={titleRef}
             id={titleId}
@@ -41,7 +41,11 @@ export function ListHeader({ list, titleRef, onDeleted, onDeleting }: ListHeader
           >
             {list.name}
           </h1>
-          {showsPending && <p className="text-ink-muted text-sm">Pas encore envoyée</p>}
+          {/* Dans l'écart sous le titre (`gap-6`, 24 px pour une ligne de 20) : ni son arrivée ni son départ ne
+              déplacent les articles sous le doigt. */}
+          {showsPending && (
+            <p className="absolute top-full text-ink-muted text-sm">Pas encore envoyée</p>
+          )}
         </div>
         {mode === 'view' && (
           <ListMenu
