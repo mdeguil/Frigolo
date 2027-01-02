@@ -14,7 +14,7 @@
   "dependencies": {
     "@fontsource/boogaloo": "^5.3.1",
     "@fontsource/capriola": "^5.3.1",
-    "@fontsource/sometype-mono": "^5.3.1",
+    "@fontsource/sometype-mono": "^6.0.0",
     "@frigolo/shared": "^0.0.0",
     "better-auth": "^1.7.32",
     "dexie": "^4.4.7",
