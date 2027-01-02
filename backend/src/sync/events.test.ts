@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SYNC_PROTOCOL } from '@frigolo/shared';
 import { serve } from '@hono/node-server';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { testDatabaseUrl } from '../../test/global-setup.ts';
@@ -97,7 +98,7 @@ async function push(sender: User, ...entries: ReturnType<typeof createEntry>[]) 
     method: 'POST',
     headers,
     body: JSON.stringify({
-      protocol: 1,
+      protocol: SYNC_PROTOCOL,
       accountId: sender.user.id,
       clientId: randomUUID(),
       entries,

@@ -1,5 +1,12 @@
 import 'fake-indexeddb/auto';
-import type { ListRow, PushRequest } from '@frigolo/shared';
+import {
+  type ListRow,
+  MAX_PUSH_ENTRIES,
+  type PullResponse,
+  type PushRequest,
+  type PushResponse,
+  SYNC_PROTOCOL,
+} from '@frigolo/shared';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createFakeSyncServer, hold } from '../../../test/fake-sync-server';
@@ -11,7 +18,7 @@ import {
   type OutboxEntry,
   openLocalDatabase,
 } from '../local-database';
-import { recordChange } from '../record-change';
+import { type Change, recordChange, recordChanges } from '../record-change';
 import { runCycle } from './cycle';
 
 const accountId = '6f1c0c3e-5b0a-4a53-9d2e-2f6f0d1a7b11';
@@ -47,6 +54,21 @@ function rename(name: string) {
   return recordChange({ table: 'lists', rowId: id, op: 'update', fields: { name } });
 }
 
+/** La création d'un article dans « Courses ». */
+function newItem(name: string): Change {
+  return {
+    table: 'items',
+    rowId: crypto.randomUUID(),
+    op: 'create',
+    fields: { listId: id, name, quantity: '', createdAt },
+  };
+}
+
+async function itemId(name: string): Promise<string> {
+  const item = await db.items.filter((candidate) => candidate.name === name).first();
+  return item?.id ?? expect.fail(`Pas d’article « ${name} »`);
+}
+
 function row(changes: Partial<ListRow> = {}): ListRow {
   return { id, name: 'Courses', createdAt, deletedAt: null, ...changes };
 }
@@ -78,7 +100,11 @@ describe('envoyer', () => {
     expect(server.pushes.map(({ entries }) => entries.length)).toEqual([100, 100, 50]);
     expect(server.pushes.flatMap(seqs)).toEqual(Array.from({ length: 250 }, (_, n) => n + 1));
     for (const request of server.pushes) {
-      expect(request).toMatchObject({ protocol: 1, accountId, clientId: entry(1).clientId });
+      expect(request).toMatchObject({
+        protocol: SYNC_PROTOCOL,
+        accountId,
+        clientId: entry(1).clientId,
+      });
     }
     expect(await db.outbox.count()).toBe(0);
   });
@@ -248,6 +274,207 @@ test('les données du site sont effacées pendant l’envoi : l’ancienne répo
   expect(await db.refused.count()).toBe(0);
 });
 
+/** La base telle que l'ouvre un onglet resté sur la version de l'app sans articles. */
+async function openInOldTab() {
+  const old = new Dexie(db.name);
+  old.version(1).stores({
+    lists: 'id',
+    outbox: '++seq, [table+rowId]',
+    refused: '++id',
+    device: 'key',
+  });
+  old.on('populate', (transaction) => {
+    transaction.table('device').add({ key: 'device', link: 'syncing', pulledAt: null });
+  });
+  old.on('versionchange', () => {
+    old.close();
+    return false;
+  });
+  await old.open();
+  const clientId = crypto.randomUUID();
+  const write = (op: 'create' | 'update', fields: { name: string; createdAt?: string }) =>
+    old.transaction('rw', old.table('lists'), old.table('outbox'), async () => {
+      const list = await old.table('lists').get(id);
+      await old.table('lists').put({ ...row(), version: 0, ...list, ...fields });
+      await old.table('outbox').add({ clientId, table: 'lists', rowId: id, op, fields });
+    });
+  return { database: old, clientId, write };
+}
+
+describe('la base vient de la version de l’app sans articles', () => {
+  beforeEach(async () => {
+    closeLocalDatabase();
+    await Dexie.delete(db.name);
+  });
+
+  test('elle garde ses listes, et sa file part', async () => {
+    const old = await openInOldTab();
+    await old.write('create', { name: 'Courses', createdAt });
+    old.database.close();
+
+    db = openLocalDatabase(accountId);
+
+    expect(await db.lists.toArray()).toEqual([{ ...row(), version: 0 }]);
+    expect(db.verno).toBe(2);
+    expect(await pendingSeqs()).toEqual([1]);
+    expect(await db.items.count()).toBe(0);
+    await recordChange(newItem('Lait'));
+    expect(await run()).toBe('done');
+
+    expect(clientIds()).toEqual([old.clientId, db.clientId]);
+    expect(appliedNames()).toEqual(['Courses', 'Lait']);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.refused.count()).toBe(0);
+  });
+
+  test('un onglet resté sur cette version écrit encore : sa modification part aussi', async () => {
+    const old = await openInOldTab();
+    await old.write('create', { name: 'Courses', createdAt });
+
+    // L'ouvrir ferme celle de l'ancien onglet, qui la rouvre pour écrire.
+    db = openLocalDatabase(accountId);
+    await recordChange(newItem('Lait'));
+    expect(old.database.isOpen()).toBe(false);
+    const reopened = await openInOldTab();
+    await reopened.write('update', { name: 'Marché' });
+    reopened.database.close();
+
+    expect(await db.items.toArray()).toMatchObject([{ name: 'Lait' }]);
+    expect(await run()).toBe('done');
+
+    expect(clientIds()).toEqual([old.clientId, db.clientId, reopened.clientId]);
+    expect(appliedNames()).toEqual(['Courses', 'Lait', 'Marché']);
+    expect(await db.outbox.count()).toBe(0);
+  });
+});
+
+describe('des articles perdus avec leur liste', () => {
+  /** Comme le serveur : aucune création n'est gardée, et il ne connaît donc pas les articles modifiés. */
+  const refuseItems =
+    (reason: 'list-deleted' | 'not-found') =>
+    ({ entries }: PushRequest): PushResponse => ({
+      lastSeq: entries.at(-1)?.seq ?? 0,
+      refused: entries
+        .filter(({ table }) => table === 'items')
+        .map(({ seq, rowId, op }) => ({
+          seq,
+          table: 'items',
+          rowId,
+          reason: op === 'create' ? reason : 'not-found',
+          row: null,
+        })),
+    });
+
+  test('150 articles ajoutés hors ligne à une liste supprimée ailleurs : un seul message', async () => {
+    await db.lists.add({ ...row(), version: 3 });
+    const names = Array.from({ length: 150 }, (_, index) => `Article ${index + 1}`);
+    await recordChanges(names.map(newItem));
+    vi.spyOn(server, 'onPush').mockImplementation(refuseItems('list-deleted'));
+
+    expect(await run()).toBe('done');
+
+    // Les 50 derniers auraient formé un second envoi, et un second message.
+    expect(server.routes).toEqual(['push', 'pull']);
+    expect(await db.refused.toArray()).toEqual([
+      { id: 1, label: 'Courses', reason: 'list-deleted', items: names },
+    ]);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.items.count()).toBe(0);
+    expect(await db.lists.count()).toBe(0);
+  });
+
+  test.each([
+    { when: 'dans le même envoi', before: 0, sent: 2 },
+    { when: 'dans l’envoi suivant', before: MAX_PUSH_ENTRIES - 1, sent: MAX_PUSH_ENTRIES },
+  ])('créé puis coché, le cochage $when : nommé une seule fois', async ({ before, sent }) => {
+    await db.lists.add({ ...row(), version: 3 });
+    const others = Array.from({ length: before }, (_, index) => `Article ${index + 1}`);
+    const milk = newItem('Lait');
+    await recordChanges([...others.map(newItem), milk]);
+    await recordChange({
+      table: 'items',
+      rowId: milk.rowId,
+      op: 'update',
+      fields: { inCart: true },
+    });
+    vi.spyOn(server, 'onPush').mockImplementation(refuseItems('list-deleted'));
+
+    expect(await run()).toBe('done');
+
+    expect(server.pushes.map(({ entries }) => entries.length)).toEqual([sent]);
+    expect(await db.refused.toArray()).toEqual([
+      { id: 1, label: 'Courses', reason: 'list-deleted', items: [...others, 'Lait'] },
+    ]);
+    expect(await db.outbox.count()).toBe(0);
+    expect(await db.items.count()).toBe(0);
+  });
+
+  test('ajouté pendant l’envoi, un article est nommé avec les autres', async () => {
+    await db.lists.add({ ...row(), version: 3 });
+    await recordChange(newItem('Lait'));
+    const answer = hold<PushResponse>({
+      lastSeq: 1,
+      refused: [
+        { seq: 1, table: 'items', rowId: await itemId('Lait'), reason: 'list-deleted', row: null },
+      ],
+    });
+    vi.spyOn(server, 'onPush').mockReturnValueOnce(answer.answer);
+    const cycle = run();
+    await vi.waitFor(() => expect(server.pushes).toHaveLength(1));
+
+    await recordChange(newItem('Farine'));
+    answer.arrive();
+
+    expect(await cycle).toBe('done');
+    expect(server.routes).toEqual(['push', 'pull']);
+    expect(await db.refused.toArray()).toMatchObject([{ items: ['Lait', 'Farine'] }]);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('ajouté pendant la réception qui dit la liste supprimée, il est nommé à l’envoi suivant', async () => {
+    await db.lists.add({ ...row(), version: 3 });
+    const received = hold<PullResponse>({
+      lists: [{ version: 4, complete: false, list: row({ deletedAt }), items: [] }],
+      removed: [],
+    });
+    vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
+    vi.spyOn(server, 'onPush').mockImplementation(refuseItems('list-deleted'));
+    const cycle = run();
+    await vi.waitFor(() => expect(server.pulls).toHaveLength(1));
+
+    await recordChange(newItem('Lait'));
+    received.arrive();
+    await cycle;
+    expect(await db.items.count()).toBe(1);
+    await run();
+
+    expect(await db.refused.toArray()).toMatchObject([
+      { label: 'Courses', reason: 'list-deleted', items: ['Lait'] },
+    ]);
+    expect(await db.items.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('une liste créée hors ligne, puis refusée, part avec ses articles', async () => {
+    await create(id);
+    await recordChanges(['Lait', 'Farine', 'Œufs'].map(newItem));
+    vi.spyOn(server, 'onPush').mockImplementation((request) => {
+      const { lastSeq, refused } = refuseItems('not-found')(request);
+      const list = { seq: 1, table: 'lists', rowId: id, reason: 'invalid', row: null } as const;
+      return { lastSeq, refused: [list, ...refused] };
+    });
+
+    expect(await run()).toBe('done');
+
+    expect(await db.refused.toArray()).toEqual([
+      { id: 1, label: 'Courses', reason: 'invalid', items: ['Lait', 'Farine', 'Œufs'] },
+    ]);
+    expect(await db.items.count()).toBe(0);
+    expect(await db.lists.count()).toBe(0);
+    expect(await db.outbox.count()).toBe(0);
+  });
+});
+
 describe('un envoi ne contient que les entrées d’une même ouverture de la base', () => {
   test('deux onglets écrivent tour à tour', async () => {
     await create(undefined, 'Ici 1');
@@ -301,7 +528,86 @@ describe('recevoir', () => {
 
     await run();
 
-    expect(server.pulls).toEqual([{ protocol: 1, accountId, lists: { [id]: 3, [otherId]: 0 } }]);
+    expect(server.pulls).toEqual([
+      { protocol: SYNC_PROTOCOL, accountId, lists: { [id]: 3, [otherId]: 0 } },
+    ]);
+  });
+
+  test('annonce une liste jamais reçue, même si un de ses articles attend', async () => {
+    await db.lists.add({ ...row(), version: 0 });
+    // Écrit pendant le dernier envoi. Même identifiant que la liste : seule la table les distingue.
+    const transaction = db.transaction.bind(db) as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(db, 'transaction').mockImplementationOnce((async (...args: unknown[]) => {
+      await recordChange({ ...newItem('Lait'), rowId: id });
+      return transaction(...args);
+    }) as unknown as typeof db.transaction);
+
+    expect(await run()).toBe('done');
+
+    expect(server.routes).toEqual(['pull']);
+    expect(server.pulls[0]?.lists).toEqual({ [id]: 0 });
+  });
+
+  test('un article coché pendant la réception reste coché', async () => {
+    await db.lists.add({ ...row(), version: 3 });
+    const milk = {
+      id: otherId,
+      listId: id,
+      name: 'Lait',
+      quantity: '',
+      inCart: false,
+      createdAt,
+      deletedAt: null,
+    };
+    await db.items.add(milk);
+    const received = hold<PullResponse>({
+      lists: [{ version: 4, complete: false, list: row(), items: [{ ...milk, quantity: '2 L' }] }],
+      removed: [],
+    });
+    vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
+    const cycle = run();
+    await vi.waitFor(() => expect(server.pulls).toHaveLength(1));
+
+    await recordChange({ table: 'items', rowId: otherId, op: 'update', fields: { inCart: true } });
+    received.arrive();
+    await cycle;
+
+    expect(await db.items.get(otherId)).toEqual({ ...milk, quantity: '2 L', inCart: true });
+    expect(await db.outbox.count()).toBe(1);
+  });
+
+  test('un article supprimé ailleurs, coché pendant que la liste arrive entière, finit par partir', async () => {
+    await create(id);
+    const milk = newItem('Lait');
+    await recordChange(milk);
+    // Supprimé avant la première réception : la liste entière ne le contient pas, et rien ne le dira ensuite.
+    const whole = { complete: true, list: row(), items: [] };
+    const received = hold<PullResponse>({ lists: [{ version: 3, ...whole }], removed: [] });
+    vi.spyOn(server, 'onPull')
+      .mockReturnValueOnce(received.answer)
+      .mockImplementation(({ lists }) =>
+        lists[id] === 3
+          ? { lists: [], removed: [] }
+          : { lists: [{ version: 3, ...whole }], removed: [] },
+      );
+    const cycle = run();
+    await vi.waitFor(() => expect(server.pulls).toHaveLength(1));
+
+    await recordChange({
+      table: 'items',
+      rowId: milk.rowId,
+      op: 'update',
+      fields: { inCart: true },
+    });
+    received.arrive();
+    await cycle;
+    // Gardé tant que sa modification attend : l'envoi dira si elle est refusée.
+    expect(await db.items.count()).toBe(1);
+
+    // Le serveur l'accepte, sans effet.
+    expect(await run()).toBe('done');
+    expect(await db.items.count()).toBe(0);
+    expect(await db.lists.get(id)).toMatchObject({ version: 3 });
   });
 
   test('n’annonce pas une liste créée juste après le dernier envoi', async () => {
@@ -324,7 +630,7 @@ describe('recevoir', () => {
   test('une liste créée ici, envoyée, puis supprimée ailleurs disparaît', async () => {
     await create(id);
     vi.spyOn(server, 'onPull').mockReturnValue({
-      lists: [{ version: 2, list: row({ deletedAt }) }],
+      lists: [{ version: 2, complete: true, list: row({ deletedAt }), items: [] }],
       removed: [],
     });
 
@@ -347,7 +653,10 @@ describe('recevoir', () => {
 
 test('deux cycles demandés en même temps passent l’un après l’autre', async () => {
   await create();
-  const received = hold({ lists: [{ version: 1, list: row() }], removed: [] });
+  const received = hold({
+    lists: [{ version: 1, complete: true, list: row(), items: [] }],
+    removed: [],
+  });
   vi.spyOn(server, 'onPull').mockReturnValueOnce(received.answer);
 
   const cycles = Promise.all([run(), run()]);

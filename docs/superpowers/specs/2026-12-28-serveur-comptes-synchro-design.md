@@ -331,11 +331,10 @@ Une PR par lot, chacune utilisable et testée :
 - **Hébergement :** à choisir avant la mise en ligne, sans bloquer le développement. Il faut un serveur
   Node allumé en permanence, car les annonces SSE gardent une connexion ouverte, un PostgreSQL, HTTPS et
   des sauvegardes quotidiennes.
-- **Avant les articles (lot 3) :** des articles ajoutés hors ligne à une liste supprimée ailleurs sont
-  aujourd'hui acceptés sans effet et sans message. Pour un renommage, c'est acceptable ; pour dix articles,
-  il faut le dire à la personne.
-- **Avant le partage (étape 2) :** un refus reçu pendant le dernier envoi avant une déconnexion part sans
-  avoir été lu. Il faudra le montrer avant d'effacer la base.
+- **Articles ajoutés hors ligne à une liste supprimée ailleurs :** tranché dans la
+  [conception des articles](2026-12-30-articles-design.md). Ils sont refusés, et l'app nomme ceux qui sont perdus.
+- **Refus reçu pendant le dernier envoi avant une déconnexion :** réglé. La déconnexion s'arrête, et la
+  personne lit le message avant que la base soit effacée.
 
 ## Laissé à la réalisation
 

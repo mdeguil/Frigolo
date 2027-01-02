@@ -6,7 +6,7 @@ import {
   NO_LIMIT,
   openLocalDatabase,
 } from '@/data/local-database';
-import { getLists } from './queries';
+import { getList, getLists } from './queries';
 
 let db: LocalDatabase;
 
@@ -55,10 +55,35 @@ test('marque les listes qui ont une modification en attente', async () => {
   ]);
 });
 
+test('une modification d’une autre table ne marque pas la liste', async () => {
+  await db.lists.add(row('a', '2026-12-29T10:00:00.000Z'));
+  await db.outbox.add({ clientId: 'x', table: 'items', rowId: 'a', op: 'update', fields: {} });
+
+  expect((await getLists()).lists).toEqual([{ id: 'a', name: 'Liste a', pending: false }]);
+});
+
 test('dit si une première réception a eu lieu', async () => {
   expect((await getLists()).received).toBe(false);
 
   await db.device.update('device', { pulledAt: '2026-12-29T10:00:00.000Z' });
 
   expect((await getLists()).received).toBe(true);
+});
+
+test('rend une liste par son identifiant, avec son repère d’envoi', async () => {
+  await db.lists.add(row('a', '2026-12-29T10:00:00.000Z'));
+  await db.outbox.add({ clientId: 'x', table: 'lists', rowId: 'a', op: 'update', fields: {} });
+
+  expect(await getList('a')).toEqual({
+    list: { id: 'a', name: 'Liste a', pending: true },
+    received: false,
+  });
+});
+
+test('ne rend ni une liste supprimée ni une liste inconnue', async () => {
+  await db.lists.add(row('a', '2026-12-29T10:00:00.000Z', '2026-12-29T13:00:00.000Z'));
+  await db.device.update('device', { pulledAt: '2026-12-29T10:00:00.000Z' });
+
+  expect(await getList('a')).toEqual({ list: null, received: true });
+  expect(await getList('inconnue')).toEqual({ list: null, received: true });
 });

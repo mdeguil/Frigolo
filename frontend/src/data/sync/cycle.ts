@@ -104,12 +104,16 @@ async function receive(db: LocalDatabase, accountId: string): Promise<'done' | S
 }
 
 /**
- * Une liste en version 0 sans rien en attente a été envoyée, jamais reçue : le serveur la rend, même
- * supprimée depuis. Avec une modification en attente, il ne la connaît peut-être pas encore.
+ * Une liste en version 0 est à recevoir entière : le serveur la rend, même supprimée depuis. Sauf si une
+ * modification de la liste attend encore : il ne la connaît peut-être pas. Celles de ses articles n'y changent
+ * rien, car elles partent toujours après sa création.
  */
 function readKnownVersions(db: LocalDatabase): Promise<PullRequest['lists']> {
   return db.transaction('r', db.lists, db.outbox, async () => {
-    const pending = new Set((await db.outbox.toArray()).map(({ rowId }) => rowId));
+    const entries = await db.outbox.toArray();
+    const pending = new Set(
+      entries.filter(({ table }) => table === 'lists').map(({ rowId }) => rowId),
+    );
     const lists = await db.lists.toArray();
     const known = lists.filter(({ id, version }) => version > 0 || !pending.has(id));
     return Object.fromEntries(known.map(({ id, version }) => [id, version]));

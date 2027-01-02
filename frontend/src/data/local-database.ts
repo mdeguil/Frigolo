@@ -1,20 +1,23 @@
-/** Base du navigateur, propre à un compte : les listes et la file des modifications à envoyer. */
-import type { ListRow, RefusalReason } from '@frigolo/shared';
+/** Base du navigateur, propre à un compte : listes, articles et file des modifications à envoyer. */
+import type { ItemRow, ListRow, RefusalReason } from '@frigolo/shared';
 import { Dexie, type EntityTable } from 'dexie';
 import { startTimeout } from './start-timeout';
 
 const PREFIX = 'frigolo-';
 
 export interface ListRecord extends ListRow {
-  /** 0 tant que le serveur ne l'a pas rendue. */
+  /** 0 tant que le serveur ne l'a pas rendue, ou s'il doit la rendre entière. */
   version: number;
 }
+
+/** Sans version : celle de sa liste compte aussi les changements de ses articles. */
+export type ItemRecord = ItemRow;
 
 export interface OutboxEntry {
   seq: number;
   /** Celui de la base ouverte au moment de l'écriture. */
   clientId: string;
-  table: 'lists';
+  table: 'lists' | 'items';
   rowId: string;
   op: 'create' | 'update';
   fields: Record<string, unknown>;
@@ -24,6 +27,8 @@ export interface RefusedChange {
   id: number;
   label: string;
   reason: RefusalReason;
+  /** Les articles perdus avec leur liste. Absent des refus d'avant. */
+  items?: string[];
 }
 
 export type SyncLink =
@@ -37,6 +42,7 @@ export interface DeviceState {
 
 export type LocalDatabase = Dexie & {
   lists: EntityTable<ListRecord, 'id'>;
+  items: EntityTable<ItemRecord, 'id'>;
   outbox: EntityTable<OutboxEntry, 'seq'>;
   refused: EntityTable<RefusedChange, 'id'>;
   device: EntityTable<DeviceState, 'key'>;
@@ -72,6 +78,7 @@ function createDatabase(name: string): LocalDatabase {
     refused: '++id',
     device: 'key',
   });
+  db.version(2).stores({ items: 'id, listId' });
   db.on('populate', (transaction) => {
     transaction.table('device').add({ key: 'device', link: 'syncing', pulledAt: null });
   });
@@ -138,11 +145,26 @@ export function writeToOutbox(db: LocalDatabase, write: () => Promise<void>): Pr
 }
 
 /** Ce qui attend dans la file du compte, ou `null` si sa base ne répond pas. */
-export async function countPendingChanges(accountId: string): Promise<number | null> {
+export function countPendingChanges(accountId: string): Promise<number | null> {
+  return readInTime(() => countOutbox(accountId));
+}
+
+/**
+ * Le numéro du dernier refus que la personne n'a pas effacé, 0 s'il n'y en a pas, ou `null` si la base ne
+ * répond pas. Un nouveau refus a toujours un numéro plus grand.
+ */
+export function readLastRefusal(accountId: string): Promise<number | null> {
+  return readInTime(async () => {
+    const last = await findOpenDatabase(accountId).refused.toCollection().last();
+    return last?.id ?? 0;
+  });
+}
+
+async function readInTime(read: () => Promise<number>): Promise<number | null> {
   const { withinTimeout, stop } = startTimeout(ERASURE_TIMEOUT);
-  const count = await withinTimeout(countOutbox(accountId)).catch(() => null);
+  const value = await withinTimeout(read()).catch(() => null);
   stop();
-  return count;
+  return value;
 }
 
 /**
@@ -191,9 +213,13 @@ export async function deleteOtherLocalDatabases(readKept: () => string | undefin
 }
 
 async function countOutbox(accountId: string): Promise<number> {
+  return findOpenDatabase(accountId).outbox.count();
+}
+
+function findOpenDatabase(accountId: string): LocalDatabase {
   const db = findLocalDatabase(accountId);
   if (!db) throw new Error("La base de ce compte n'est pas ouverte.");
-  return db.outbox.count();
+  return db;
 }
 
 async function deleteDatabase(name: string): Promise<void> {

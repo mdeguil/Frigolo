@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/ui/Button';
+import { DangerButton } from '@/ui/DangerButton';
 import { deleteList } from '../mutations';
 import type { ListItem } from '../queries';
 
@@ -7,9 +8,16 @@ interface DeleteListConfirmationProps {
   list: ListItem;
   onCancel: () => void;
   onDeleted: () => void;
+  /** Vrai dès l'appui : la base change avant que `onDeleted` soit appelée. Faux après un échec. */
+  onDeleting: (isDeleting: boolean) => void;
 }
 
-export function DeleteListConfirmation({ list, onCancel, onDeleted }: DeleteListConfirmationProps) {
+export function DeleteListConfirmation({
+  list,
+  onCancel,
+  onDeleted,
+  onDeleting,
+}: DeleteListConfirmationProps) {
   const [status, setStatus] = useState<'idle' | 'deleting' | 'failed'>('idle');
   const cancelButton = useRef<HTMLButtonElement>(null);
   const questionId = useId();
@@ -22,10 +30,12 @@ export function DeleteListConfirmation({ list, onCancel, onDeleted }: DeleteList
 
   async function handleDelete() {
     setStatus('deleting');
+    onDeleting(true);
     try {
       await deleteList(list.id);
       onDeleted();
     } catch {
+      onDeleting(false);
       setStatus('failed');
     }
   }
@@ -38,14 +48,9 @@ export function DeleteListConfirmation({ list, onCancel, onDeleted }: DeleteList
       {/* Un double appui sur « Supprimer » ne doit rien effacer : « Annuler » prend sa place, à
           droite, et la suppression part à gauche. */}
       <div className="flex justify-between gap-2">
-        <Button
-          variant="danger"
-          aria-describedby={questionId}
-          disabled={isDeleting}
-          onClick={handleDelete}
-        >
+        <DangerButton aria-describedby={questionId} disabled={isDeleting} onPress={handleDelete}>
           Supprimer
-        </Button>
+        </DangerButton>
         <Button
           ref={cancelButton}
           variant="secondary"

@@ -1,15 +1,17 @@
 // Sans `indexedDB`, `liveQuery` ne lance aucune lecture, même simulée.
 import 'fake-indexeddb/auto';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render as renderPage, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { eraseLocalDatabase, NO_LIMIT, openLocalDatabase } from '@/data/local-database';
-import { createList, deleteList, renameList } from '../mutations';
+import { createList } from '../mutations';
 import { getLists, type ListItem } from '../queries';
-import { ListsPage } from './ListsPage';
+import { ListsPanel } from './ListsPanel';
 
 // Les mocks remplacent tout le module : l'original ouvrirait une vraie base, impossible dans jsdom.
-vi.mock('../mutations', () => ({ createList: vi.fn(), renameList: vi.fn(), deleteList: vi.fn() }));
+vi.mock('../mutations', () => ({ createList: vi.fn() }));
 vi.mock('../queries', () => ({ getLists: vi.fn() }));
 
 const courses: ListItem = { id: '1', name: 'Courses', pending: false };
@@ -21,13 +23,17 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ lists: [courses], received: true });
   vi.mocked(createList).mockReset().mockResolvedValue();
-  vi.mocked(renameList).mockReset().mockResolvedValue();
-  vi.mocked(deleteList).mockReset().mockResolvedValue();
 });
+
+function render(panel: ReactElement, path = '/') {
+  return renderPage(panel, {
+    wrapper: ({ children }) => <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>,
+  });
+}
 
 async function show(lists: ListItem[] = [courses], received = true) {
   vi.mocked(getLists).mockResolvedValue({ lists, received });
-  render(<ListsPage />);
+  render(<ListsPanel isBeside={false} />);
   await screen.findByRole('textbox', { name: 'Nouvelle liste' });
 }
 
@@ -43,14 +49,10 @@ function newName() {
   return screen.getByRole<HTMLInputElement>('textbox', { name: 'Nouvelle liste' });
 }
 
-function editedName() {
-  return screen.getByRole<HTMLInputElement>('textbox', { name: 'Nom de la liste' });
-}
-
 test('dit que les listes s’ouvrent, sans formulaire', () => {
   vi.mocked(getLists).mockReturnValue(new Promise(() => {}));
 
-  render(<ListsPage />);
+  render(<ListsPanel isBeside={false} />);
 
   expect(screen.getByRole('heading', { level: 1, name: 'Mes listes' })).toBeTruthy();
   expect(screen.getByRole('status').textContent).toBe('Ouverture de tes listes…');
@@ -85,7 +87,7 @@ test('montre les listes, et celles qui ne sont pas encore envoyées', async () =
 test('dit que les listes ne s’ouvrent pas quand la lecture échoue', async () => {
   vi.mocked(getLists).mockRejectedValue(new Error('base illisible'));
 
-  render(<ListsPage />);
+  render(<ListsPanel isBeside={false} />);
 
   expect((await screen.findByRole('alert')).textContent).toContain(unreadable);
   expect(button('Recharger')).toBeTruthy();
@@ -101,7 +103,7 @@ test('après 5 s sans réponse, le dit, puis montre les listes si la base répon
       answer = () => resolve({ lists: [courses], received: true });
     }),
   );
-  render(<ListsPage />);
+  render(<ListsPanel isBeside={false} />);
 
   await act(() => vi.advanceTimersByTimeAsync(4_999));
   expect(screen.queryByRole('alert')).toBeNull();
@@ -174,98 +176,48 @@ test('limite la saisie à la longueur d’un nom', async () => {
   await show();
 
   expect(newName().maxLength).toBe(200);
-  await click('Renommer');
-  expect(editedName().maxLength).toBe(200);
 });
 
-test('renomme dans la ligne, puis rend le focus', async () => {
-  await show();
-  await click('Renommer');
-  expect(editedName().value).toBe('Courses');
-  expect(document.activeElement).toBe(editedName());
+test('une liste est un lien vers son adresse, marqué quand elle est ouverte', async () => {
+  vi.mocked(getLists).mockResolvedValue({
+    lists: [courses, { id: '2', name: 'Marché', pending: false }],
+    received: true,
+  });
+  render(<ListsPanel isBeside />, '/lists/2');
 
-  await userEvent.clear(editedName());
-  expect(button('Enregistrer').disabled).toBe(true);
-  await userEvent.type(editedName(), '  Marché ');
-  await click('Enregistrer');
-
-  expect(renameList).toHaveBeenCalledExactlyOnceWith('1', 'Marché');
-  expect(screen.queryByRole('textbox', { name: 'Nom de la liste' })).toBeNull();
-  expect(document.activeElement).toBe(button('Renommer'));
+  const open = await screen.findByRole('link', { name: 'Marché' });
+  expect(open.getAttribute('aria-current')).toBe('page');
+  const other = screen.getByRole('link', { name: 'Courses' });
+  expect(other.getAttribute('href')).toBe('/lists/1');
+  expect(other.getAttribute('aria-current')).toBeNull();
 });
 
-test.each(['Annuler', 'Échap'])('« %s » annule le renommage et rend le focus', async (way) => {
-  await show();
-  await click('Renommer');
-  await userEvent.type(editedName(), 'Marché');
+test.each([
+  [false, 1],
+  [true, 2],
+])('à côté d’une liste ouverte (%s), son titre est de niveau %i', async (isBeside, level) => {
+  render(<ListsPanel isBeside={isBeside} />);
 
-  if (way === 'Annuler') await click('Annuler');
-  else fireEvent.keyDown(editedName(), { key: 'Escape' });
-
-  expect(renameList).not.toHaveBeenCalled();
-  expect(screen.queryByRole('textbox', { name: 'Nom de la liste' })).toBeNull();
-  expect(document.activeElement).toBe(button('Renommer'));
+  expect(await screen.findByRole('heading', { level, name: 'Mes listes' })).toBeTruthy();
 });
 
-test('un nom inchangé n’écrit rien', async () => {
-  await show();
-  await click('Renommer');
+test('quand la liste ouverte se ferme, le focus perdu va sur le titre', async () => {
+  const { rerender } = render(<ListsPanel isBeside />);
+  await screen.findByRole('link', { name: 'Courses' });
 
-  await userEvent.type(editedName(), ' {Enter}');
+  rerender(<ListsPanel isBeside={false} />);
 
-  expect(renameList).not.toHaveBeenCalled();
-  expect(document.activeElement).toBe(button('Renommer'));
-});
-
-test('un renommage qui échoue le dit et garde le texte', async () => {
-  vi.mocked(renameList).mockRejectedValue(new Error('disque plein'));
-  await show();
-  await click('Renommer');
-
-  await userEvent.clear(editedName());
-  await userEvent.type(editedName(), 'Marché{Enter}');
-
-  expect((await screen.findByRole('alert')).textContent).toBe("La liste n'a pas été enregistrée.");
-  expect(editedName().value).toBe('Marché');
-  expect(document.activeElement).toBe(editedName());
-});
-
-test('ne supprime qu’après confirmation, puis place le focus sur le titre', async () => {
-  await show();
-
-  await click('Supprimer');
-
-  expect(screen.getByText("Supprimer « Courses » ? C'est définitif.")).toBeTruthy();
-  expect(document.activeElement).toBe(button('Annuler'));
-  expect(deleteList).not.toHaveBeenCalled();
-
-  await click('Supprimer');
-
-  expect(deleteList).toHaveBeenCalledExactlyOnceWith('1');
   expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
 });
 
-test('« Annuler » ne supprime rien et rend le focus', async () => {
-  await show();
-  await click('Supprimer');
+test('quand la liste ouverte se ferme, le focus resté ailleurs ne bouge pas', async () => {
+  const { rerender } = render(<ListsPanel isBeside />);
+  await screen.findByRole('link', { name: 'Courses' });
+  newName().focus();
 
-  await click('Annuler');
+  rerender(<ListsPanel isBeside={false} />);
 
-  expect(deleteList).not.toHaveBeenCalled();
-  expect(screen.queryByText(/C'est définitif/)).toBeNull();
-  expect(document.activeElement).toBe(button('Supprimer'));
-});
-
-test('une suppression qui échoue le dit', async () => {
-  vi.mocked(deleteList).mockRejectedValue(new Error('disque plein'));
-  await show();
-  await click('Supprimer');
-
-  await click('Supprimer');
-
-  expect((await screen.findByRole('alert')).textContent).toBe("La liste n'a pas été supprimée.");
-  expect(button('Supprimer').disabled).toBe(false);
-  expect(document.activeElement).toBe(button('Annuler'));
+  expect(document.activeElement).toBe(newName());
 });
 
 /** Seconde par seconde : React ne repart qu'à la fin de chaque `act`. */
@@ -279,7 +231,7 @@ test('après une lecture qui échoue sans toucher la base, relit jusqu’à réu
   vi.useFakeTimers();
   // Aucune table n'est touchée : rien, dans la base, ne relancerait la lecture.
   vi.mocked(getLists).mockRejectedValue(new Error('transaction refusée'));
-  render(<ListsPage />);
+  render(<ListsPanel isBeside={false} />);
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(screen.getByRole('alert').textContent).toContain(unreadable);
 
@@ -317,7 +269,7 @@ async function showLive() {
     if (source.fails) throw new Error('base illisible');
     return { lists: source.lists, received: true };
   });
-  render(<ListsPage />);
+  render(<ListsPanel isBeside={false} />);
   await screen.findByRole('textbox', { name: 'Nouvelle liste' });
 
   async function change(next: Partial<typeof source>) {
@@ -341,36 +293,28 @@ afterEach(async () => {
 test('une relecture en échec garde les listes et la saisie, et le dit', async () => {
   const change = await showLive();
   await userEvent.type(newName(), 'Marché');
-  await click('Renommer');
-  await userEvent.clear(editedName());
-  await userEvent.type(editedName(), 'Drive');
 
   await change({ fails: true });
 
   expect(screen.getByRole('alert').textContent).toBe(unreadable);
   expect(button('Recharger')).toBeTruthy();
   expect(newName().value).toBe('Marché');
-  expect(editedName().value).toBe('Drive');
 
   await change({ fails: false });
 
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Recharger' })).toBeNull();
   expect(newName().value).toBe('Marché');
-  expect(editedName().value).toBe('Drive');
 });
 
-test.each(['Renommer', 'Supprimer'])(
-  'liste partie ailleurs pendant « %s » : le focus va sur le titre',
-  async (action) => {
-    const change = await showLive();
-    await click(action);
+test('liste partie ailleurs : le focus qui était sur elle va sur le titre', async () => {
+  const change = await showLive();
+  screen.getByRole('link', { name: 'Courses' }).focus();
 
-    await change({ lists: [] });
+  await change({ lists: [] });
 
-    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
-  },
-);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+});
 
 test('liste partie ailleurs : le focus resté hors de sa ligne ne bouge pas', async () => {
   const change = await showLive();
@@ -395,60 +339,4 @@ test('« Pas encore envoyée » n’apparaît sur une nouvelle liste que si l’
 
   await change({ lists: [courses, market] });
   await screen.findByText('Pas encore envoyée', {}, { timeout: 2_000 });
-});
-
-test('la question de suppression est lue avec ses boutons', async () => {
-  await show();
-
-  await click('Supprimer');
-
-  for (const name of ['Annuler', 'Supprimer']) {
-    const describedBy = button(name).getAttribute('aria-describedby') ?? '';
-    expect(document.getElementById(describedBy)?.textContent?.replace(/\s/g, ' ')).toBe(
-      "Supprimer « Courses » ? C'est définitif.",
-    );
-  }
-});
-
-test('pendant le renommage : un seul envoi, champ figé, « Annuler » et Échap sans effet', async () => {
-  let finish = () => {};
-  vi.mocked(renameList).mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  await show();
-  await click('Renommer');
-  await userEvent.clear(editedName());
-  await userEvent.type(editedName(), 'Marché');
-
-  await userEvent.dblClick(button('Enregistrer'));
-  await userEvent.type(editedName(), ' bio{Enter}');
-  await click('Annuler');
-  fireEvent.keyDown(editedName(), { key: 'Escape' });
-
-  expect(renameList).toHaveBeenCalledOnce();
-  expect(editedName().readOnly).toBe(true);
-  expect(editedName().value).toBe('Marché');
-
-  await act(async () => finish());
-  expect(screen.queryByRole('textbox', { name: 'Nom de la liste' })).toBeNull();
-});
-
-test('pendant la suppression : un seul envoi et « Annuler » sans effet', async () => {
-  let finish = () => {};
-  vi.mocked(deleteList).mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
-  await show();
-  await click('Supprimer');
-
-  await userEvent.dblClick(button('Supprimer'));
-  await click('Annuler');
-
-  expect(deleteList).toHaveBeenCalledOnce();
-  expect(screen.getByText(/C'est définitif/)).toBeTruthy();
-  await act(async () => finish());
 });

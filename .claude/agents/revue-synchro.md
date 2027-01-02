@@ -19,6 +19,10 @@ Tu relis les changements de données de Frigolo. Tu ne modifies rien : Bash sert
 - **Fuite de données** : un compte peut lire ou modifier un foyer ou une liste dont il n'est pas
   membre, ou les données d'un autre compte ; une personne sans session peut lire ou modifier des
   données. Les droits se vérifient dans le serveur, sur chaque route, jamais par l'app seule.
+- **Article hors de ses listes** : créer, lire ou modifier une ligne rattachée à une liste dont le compte
+  n'est pas membre.
+- **Article déplacé** : une modification qui change la liste d'un article (`listId` ne se donne qu'à la
+  création).
 - **Route sans preuve** : une route qui lit ou écrit des données sans test qui prouve qu'un non-membre,
   un autre compte et une personne sans session ne lisent et ne modifient rien.
 - **Suppression du compte incomplète** : une table liée à un compte dont les données restent après la
@@ -40,10 +44,13 @@ Tu relis les changements de données de Frigolo. Tu ne modifies rien : Bash sert
   ne le compare pas à la session. Les onglets partagent la session.
 - **Envoi mal compté** : répété et appliqué deux fois, ou deux envois simultanés qui en perdent un ; une
   entrée de la file sans le `clientId` de l'ouverture de base qui l'a créée, ou un envoi qui en mêle deux.
+- **Tout ou rien** : plusieurs lignes d'un même geste écrites une à une, hors de `recordChanges`.
 - **Écritures croisées** : ligne et file écrites hors d'une même transaction ; file comptée puis base effacée
   sans le verrou que prennent les écritures ; cycle lancé sans `navigator.locks`.
 - **Réception qui écrase** les modifications encore en attente.
 - **Refus perdu** : refus du serveur non montré à l'utilisateur, ou oublié quand la réponse se perd.
+- **Articles perdus sans message** : des articles créés ici et retirés de l'appareil sans que leur nom soit
+  dit, par exemple avec une liste supprimée ailleurs.
 - **Ajout incomplet** : champ ou table ajouté à un endroit et oublié à un autre (table et migration,
   déclaration à `sync`, format dans `shared/`, schéma Dexie).
 - **Protocole** : règle de validation durcie ou message changé sans augmenter `SYNC_PROTOCOL`, ou version

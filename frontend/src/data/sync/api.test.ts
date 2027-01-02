@@ -1,4 +1,4 @@
-import type { PullRequest, PushRequest } from '@frigolo/shared';
+import { type PullRequest, type PushRequest, SYNC_PROTOCOL } from '@frigolo/shared';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { pull, push } from './api';
 
@@ -6,12 +6,12 @@ const accountId = '6f1c0c3e-5b0a-4a53-9d2e-2f6f0d1a7b11';
 const rowId = '00000000-0000-4000-8000-000000000001';
 
 const pushRequest: PushRequest = {
-  protocol: 1,
+  protocol: SYNC_PROTOCOL,
   accountId,
   clientId: '00000000-0000-4000-8000-0000000000aa',
   entries: [{ seq: 1, table: 'lists', rowId, op: 'update', fields: { name: 'Marché' } }],
 };
-const pullRequest: PullRequest = { protocol: 1, accountId, lists: { [rowId]: 3 } };
+const pullRequest: PullRequest = { protocol: SYNC_PROTOCOL, accountId, lists: { [rowId]: 3 } };
 
 const fetchMock = vi.fn<typeof fetch>();
 

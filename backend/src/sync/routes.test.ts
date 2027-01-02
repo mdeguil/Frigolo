@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { pullResponseSchema, pushResponseSchema } from '@frigolo/shared';
+import { pullResponseSchema, pushResponseSchema, SYNC_PROTOCOL } from '@frigolo/shared';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { testDatabaseUrl } from '../../test/global-setup.ts';
@@ -41,12 +41,12 @@ afterAll(async () => {
 
 const messages = {
   push: () => ({
-    protocol: 1,
+    protocol: SYNC_PROTOCOL,
     accountId: ana.user.id,
     clientId: randomUUID(),
     entries: [createEntry(1, 'Courses')],
   }),
-  pull: () => ({ protocol: 1, accountId: ana.user.id, lists: {} }),
+  pull: () => ({ protocol: SYNC_PROTOCOL, accountId: ana.user.id, lists: {} }),
 };
 
 function createEntry(seq: number, name: string) {
@@ -127,16 +127,19 @@ describe.each(['push', 'pull'] as const)('POST /api/sync/%s', (route) => {
     expect(await stored()).toEqual(before);
   });
 
-  test('demande la mise à jour d’un autre protocole, avant de lire le reste', async () => {
-    const response = await send(route, { protocol: 2, quoi: 'un format inconnu' });
+  test.each([SYNC_PROTOCOL - 1, SYNC_PROTOCOL + 1])(
+    'demande la mise à jour du protocole %i, avant de lire le reste',
+    async (protocol) => {
+      const response = await send(route, { protocol, quoi: 'un format inconnu' });
 
-    expect([response.status, response.body]).toEqual([426, { error: 'update-required' }]);
-  });
+      expect([response.status, response.body]).toEqual([426, { error: 'update-required' }]);
+    },
+  );
 
   test.each([
     ['qui n’est pas du JSON', '{'],
     ['qui n’est pas un objet', 'null'],
-    ['incomplet', { protocol: 1 }],
+    ['incomplet', { protocol: SYNC_PROTOCOL }],
   ])('refuse un message %s', async (_case, body) => {
     const response = await send(route, body);
 
@@ -213,7 +216,7 @@ test('une synchro prolonge la session, et le cookie avec', async () => {
 
   const response = await send(
     'pull',
-    { protocol: 1, accountId: cleo.user.id, lists: {} },
+    { protocol: SYNC_PROTOCOL, accountId: cleo.user.id, lists: {} },
     { headers: cleo.headers },
   );
 
