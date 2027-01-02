@@ -286,7 +286,12 @@ describe('compte', () => {
       silenced.mockRestore();
       expect(await countRows(user.id)).toEqual({ users: 1, sessions: 1, accounts: 1 });
     } finally {
-      await db.execute(sql`drop table deletion_blocker`);
+      // « user » d'abord, comme une suppression de compte : dans l'autre ordre, celle d'un autre fichier de
+      // test, lancé en même temps, peut se bloquer avec celle-ci.
+      await db.transaction(async (tx) => {
+        await tx.execute(sql`lock table "user"`);
+        await tx.execute(sql`drop table deletion_blocker`);
+      });
     }
   });
 
